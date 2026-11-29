@@ -549,7 +549,7 @@
         const Y = window.__bsY.Y; let d; try { d = this.readBoardDoc(JSON.stringify(meta)); } catch (e) { return; }
         this.doc.transact(() => {
           const idOf = new Map();
-          for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); m.set("x", n.x); m.set("y", n.y); m.set("w", n.w); m.set("h", n.h); m.set("color", n.color || ""); m.set("text", t); if (n.img) m.set("img", n.img); if (n.fold) m.set("fold", true); if (n.kind) m.set("kind", n.kind); this.yn.set(String(n.id), m); idOf.set(n.id, String(n.id)); }
+          for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); m.set("x", n.x); m.set("y", n.y); m.set("w", n.w); m.set("h", n.h); m.set("color", n.color || ""); m.set("text", t); if (n.img) m.set("img", n.img); if (n.fold) m.set("fold", true); if (n.kind) m.set("kind", n.kind); if (n.group) m.set("group", true); if (n.frame) m.set("frame", n.frame); this.yn.set(String(n.id), m); idOf.set(n.id, String(n.id)); }
           for (const e of d.edges) if (idOf.has(e.a) && idOf.has(e.b)) { const m = new Y.Map(); m.set("a", idOf.get(e.a)); m.set("b", idOf.get(e.b)); m.set("label", e.label || ""); if (e.sa) m.set("sa", e.sa); if (e.sb) m.set("sb", e.sb); this.ye.set(uid(), m); }
         });
       }
@@ -560,7 +560,7 @@
         // newer files keep the cards as plain JSON and have no ydoc at all
         if (!list.length && meta.nodes && typeof meta.nodes === "object") {
           const ents = Array.isArray(meta.nodes) ? meta.nodes.map((n) => [n.id, n]) : Object.entries(meta.nodes);
-          for (const [id, n] of ents) if (n && id != null) list.push({ id, x: +n.x || 0, y: +n.y || 0, w: +n.w || 260, h: +n.h || 110, color: n.color || "", text: String(n.text == null ? "" : n.text), img: n.img || "", fold: !!n.fold, kind: n.kind || "" });
+          for (const [id, n] of ents) if (n && id != null) list.push({ id, x: +n.x || 0, y: +n.y || 0, w: +n.w || 260, h: +n.h || 110, color: n.color || "", text: String(n.text == null ? "" : n.text), img: n.img || "", fold: !!n.fold, kind: n.kind || "", group: !!n.group, frame: n.frame || "" });
           const ee = Array.isArray(meta.edges) ? meta.edges.map((e) => [e && e.id, e]) : Object.entries(meta.edges || {});
           for (const [, e] of ee) if (e && e.a != null && e.b != null) es.push({ a: e.a, b: e.b, label: e.label || "", sa: e.sa || "", sb: e.sb || "", sh: e.sh || "", ls: e.ls || "", ad: e.ad || "" });
         }
