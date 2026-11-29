@@ -51,7 +51,7 @@ svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:2px;padding:5px;background:rgba(23,19,15,.94);border:1px solid #3a2f26;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.45);max-width:calc(100% - 20px)}
 #bar button{background:none;border:0;border-radius:5px;color:#ece4db;font:inherit;min-width:40px;height:38px;padding:0 12px}#bar button:active{background:#2a221b}
 #name{max-width:40vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 12px;font-weight:600;border-right:1px solid #3a2f26;margin-right:4px}#state{color:#e0a070;padding:0 10px;font-size:13px}
-</style></head><body><div id="stage"><div id="world"></div></div><div id="bar"><div id="name">…</div><button id="out">−</button><button id="in">+</button><button id="fit">Всё</button><div id="state" hidden></div></div><script>
+</style></head><body><div id="stage"><div id="world"></div></div><div id="bar"><div id="name">…</div><button id="fit">Всё</button><div id="state" hidden></div></div><script>
 (()=>{const stage=document.getElementById("stage"),world=document.getElementById("world"),state=document.getElementById("state");let cam={x:0,y:0,k:1},box=null,last="",touched=false;
 const esc=(s)=>String(s).replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const inline=(s)=>esc(s).replace(/\\*\\*(.+?)\\*\\*/g,"<b>$1</b>").replace(/\`([^\`]+)\`/g,"<code>$1</code>").replace(/~~(.+?)~~/g,"<s>$1</s>").replace(/\\[\\[([^\\]|]*\\|)?([^\\]]*)\\]\\]/g,"$2");
@@ -87,7 +87,7 @@ stage.addEventListener("pointermove",(e)=>{const p=pts.get(e.pointerId);if(!p)re
 if(pts.size===1){cam.x+=now[0]-p[0];cam.y+=now[1]-p[1];apply()}else if(pts.size===2){const a=[...pts.values()],mid=(v)=>[(v[0][0]+v[1][0])/2,(v[0][1]+v[1][1])/2],len=(v)=>Math.hypot(v[0][0]-v[1][0],v[0][1]-v[1][1]),m0=mid(before),m1=mid(a);cam.x+=m1[0]-m0[0];cam.y+=m1[1]-m0[1];zoom(len(a)/(len(before)||1),m1[0],m1[1])}});
 const up=(e)=>pts.delete(e.pointerId);stage.addEventListener("pointerup",up);stage.addEventListener("pointercancel",up);
 stage.addEventListener("wheel",(e)=>{e.preventDefault();touched=true;zoom(Math.exp(-e.deltaY*.0015),e.clientX,e.clientY)},{passive:false});
-document.getElementById("fit").onclick=fit;document.getElementById("in").onclick=()=>zoom(1.3,innerWidth/2,innerHeight/2);document.getElementById("out").onclick=()=>zoom(1/1.3,innerWidth/2,innerHeight/2);
+document.getElementById("fit").onclick=fit;
 addEventListener("resize",()=>{if(!touched)start()});
 async function load(){try{const r=await fetch("data",{cache:"no-store"});if(!r.ok)throw 0;const t=await r.text();state.hidden=true;if(t!==last){const first=!last;last=t;draw(JSON.parse(t));if(first)start();else apply()}}catch(e){state.hidden=false;state.textContent="нет связи"}setTimeout(load,document.hidden?15000:4000)}
 load()})();
@@ -189,7 +189,7 @@ load()})();
     finally { busy = false; }
   }
 
-  window.__bsBoardWeb = { share, stop, get url() { return current ? current.url : ""; } };
+  window.__bsBoardWeb = { share, stop, get url() { return current ? current.url : ""; }, get path() { return current ? current.path : ""; }, get busy() { return busy; } };
   window.addEventListener("beforeunload", stop);
   process.on("exit", stop);
 

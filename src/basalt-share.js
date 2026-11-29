@@ -397,7 +397,7 @@
     const icon = (parent, name, cls) => { const s = el(parent, "span", cls || "bsm-i"); api.setIcon(s, name); return s; };
     const btn = (parent, label, cls, fn, ic) => { const b = el(parent, "button", "bsm-btn " + (cls || "")); if (ic) icon(b, ic, "bsm-bi"); if (label) b.createSpan({ text: label }); if (fn) b.onclick = fn; return b; };
     const projName = (sh) => (sh.folder ? sh.folder.split("/").pop() : app.vault.getName());
-    const copyTo = (b, text) => { try { navigator.clipboard.writeText(text); } catch (e) { return; } const w = b.querySelector("span:last-child"), was = w ? w.textContent : ""; b.classList.add("is-done"); if (w) w.textContent = "Скопировано"; else new api.Notice("Скопировано", 1500); setTimeout(() => { b.classList.remove("is-done"); if (w) w.textContent = was; }, 1500); };
+    const copyTo = (b, text) => { try { require("electron").clipboard.writeText(text); } catch (e) { navigator.clipboard.writeText(text); } const w = b.querySelector("span:last-child"), was = w ? w.textContent : ""; b.classList.add("is-done"); if (w) w.textContent = "Скопировано"; else new api.Notice("Скопировано", 1500); setTimeout(() => { b.classList.remove("is-done"); if (w) w.textContent = was; }, 1500); };
     const card = (parent, title, cls) => { const c = el(parent, "div", "bsm-card2" + (cls ? " " + cls : "")); if (title) el(c, "div", "bsm-ch", title); return c; };
     const first = () => Array.from(shares.values())[0];
     const stateOf = () => { const all = Array.from(shares.values()), n = all.reduce((a, s) => a + s.peers.length, 0), srch = all.some((s) => s.prov && s.prov.status === "connecting"), pend = all.reduce((a, s) => a + s.pendingCount(), 0); return { all, n, srch, pend, on: all.length > 0 }; };
@@ -415,14 +415,14 @@
     // ---- navigation
     function goto(name) {
       page = name; tickFn = null; const role = myRole(); rolePage = role; content.empty(); content.scrollTop = 0; nav.empty();
-      const inProject = name !== "home" && name !== "join"; shell.classList.toggle("no-nav", !inProject); M.modalEl.classList.toggle("is-compact", !inProject); M.modalEl.classList.toggle("no-glass", !prefs().glass); title.textContent = name === "join" ? "Подключиться к проекту" : "Совместная работа";
+      const inProject = name !== "home" && name !== "join" && name !== "web"; shell.classList.toggle("no-nav", !inProject); M.modalEl.classList.toggle("is-compact", !inProject); M.modalEl.classList.toggle("no-glass", !prefs().glass); title.textContent = name === "join" ? "Подключиться к проекту" : name === "web" ? "Доска по ссылке" : "Совместная работа";
       if (inProject) {
         const b = el(nav, "div", "bsm-navback"); icon(b, "lucide-arrow-left", "bsm-i"); b.createSpan({ text: "Назад" }); b.onclick = () => goto("home");
         const pn = el(nav, "div", "bsm-navproj"); el(pn, "div", "bsm-navname", app.vault.getName());
         for (const [k, t, ic] of NAV[role]) { const it = el(nav, "div", "bsm-navit" + (k === name ? " is-on" : "")); it.dataset.k = k; icon(it, ic, "bsm-ni"); it.createSpan({ text: t }); el(it, "span", "bsm-badge"); it.onclick = () => { if (page !== k) goto(k); }; }
       }
       if (inProject) { const nf = el(nav, "div", "bsm-navfoot"); navDot = el(nf, "span", "bsm-nfd"); navTxt = el(nf, "span", "bsm-nft"); } else { navDot = navTxt = null; }
-      const v = content.createDiv({ cls: "bsm-view" }); if (inProject) { const ph = el(v, "div", "bsm-ph"); el(ph, "div", "bsm-pt", (NAV[role].find((x) => x[0] === name) || [0, ""])[1]); pageActions = el(ph, "div", "bsm-pact"); } else pageActions = null; ({ home: pHome, join: pJoin, ov: pOverview, share: pShare, people: pPeople, invite: pInvite, access: pAccess, log: pLog, net: pNet, prefs: pPrefs })[name](v, role); setPill();
+      const v = content.createDiv({ cls: "bsm-view" }); if (inProject) { const ph = el(v, "div", "bsm-ph"); el(ph, "div", "bsm-pt", (NAV[role].find((x) => x[0] === name) || [0, ""])[1]); pageActions = el(ph, "div", "bsm-pact"); } else pageActions = null; ({ home: pHome, web: pWeb, join: pJoin, ov: pOverview, share: pShare, people: pPeople, invite: pInvite, access: pAccess, log: pLog, net: pNet, prefs: pPrefs })[name](v, role); setPill();
     }
     const refreshBadges = () => { const pend = Array.from(shares.values()).reduce((a, s) => a + (s.owner ? s.pendingList.length : 0), 0), it = nav.querySelector('[data-k="people"] .bsm-badge'); if (it) { it.textContent = pend ? String(pend) : ""; it.classList.toggle("is-on", !!pend); } };
 
@@ -432,7 +432,33 @@
       const cards = el(v, "div", "bsm-cards");
       const big = (ic, t, d, fn) => { const c = el(cards, "div", "bsm-bigcard"); const i = el(c, "div", "bsm-bigic"); api.setIcon(i, ic); el(c, "div", "bsm-bigt", t); el(c, "div", "bsm-bigd", d); const st = el(c, "div", "bsm-bigs"); c.onclick = fn; return st; };
       const s1 = big("lucide-box", "Этот проект", "Поделиться этим хранилищем: выберите файлы и пригласите людей", () => goto("ov")); big("lucide-log-in", "Подключиться к проекту", "Вам прислали код приглашения? Вставьте его и откройте общий проект", () => goto("join"));
-      tickFn = () => { const st = stateOf(), t = st.on ? "Раздача включена · " + (st.n ? "онлайн " + (st.n + 1) : "вы один") : "Раздача выключена"; if (s1.textContent !== t) s1.textContent = t; setPill(); }; tickFn();
+      const s3 = big("lucide-smartphone", "Доска по ссылке", "Показать одну доску на телефоне: человек открывает ссылку в браузере и только смотрит", () => goto("web"));
+      tickFn = () => { const st = stateOf(), t = st.on ? "Раздача включена · " + (st.n ? "онлайн " + (st.n + 1) : "вы один") : "Раздача выключена"; if (s1.textContent !== t) s1.textContent = t; const w = window.__bsBoardWeb, wt = w && w.url ? "Ссылка включена · " + w.path.split("/").pop().replace(/\.board$/i, "") : "Ссылка выключена"; if (s3.textContent !== wt) s3.textContent = wt; setPill(); }; tickFn();
+    }
+    // ================= one board as a web page =================
+    function pWeb(v) {
+      const web = window.__bsBoardWeb; const back = btn(v, "Назад", "ghost", () => goto("home"), "lucide-arrow-left"); back.style.alignSelf = "flex-start";
+      if (!web) { el(v, "div", "bsm-s2", "Модуль ссылок не загрузился: перезапустите Basalt."); return; }
+      if (web.url) {
+        const c = card(v, "Сейчас доступна: " + web.path.split("/").pop().replace(/\.board$/i, ""));
+        const inp = el(c, "input", "bsm-input"); inp.readOnly = true; inp.value = web.url; inp.style.width = "100%"; inp.onfocus = () => inp.select();
+        el(c, "div", "bsm-s2 bsm-hintline", "Отправьте ссылку человеку. Она открывается на телефоне и на компьютере, редактировать он не может. Работает, пока открыт Basalt.");
+        const row = el(c, "div", "bsm-qa"); btn(row, "Скопировать ссылку", "", function () { copyTo(this, web.url); }, "lucide-copy"); btn(row, "Остановить", "ghost", () => { web.stop(); goto("web"); }, "lucide-square");
+      }
+      const active = app.workspace.getActiveFile && app.workspace.getActiveFile(), openPath = (app.workspace.getLeavesOfType("basalt-board")[0] || {}).view;
+      const first0 = (openPath && openPath.path) || (active && active.path);
+      const boards = app.vault.getFiles().filter((f) => f.extension === "board").sort((a, b) => (b.path === first0) - (a.path === first0) || b.stat.mtime - a.stat.mtime);
+      if (web.url && !boards.some((f) => f.path !== web.path)) { let seen0 = web.url; tickFn = () => { if (web.url !== seen0) { seen0 = web.url; goto("web"); } setPill(); }; return; }
+      const list = card(v, web.url ? "Другая доска (прежняя ссылка отключится)" : "Какую доску показать");
+      if (!boards.length) el(list, "div", "bsm-s2", "В этом хранилище пока нет досок.");
+      const rows = el(list, "div"); rows.style.cssText = "display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto";
+      for (const f of boards) {
+        if (web.url && web.path === f.path) continue;
+        const r = el(rows, "div"); r.style.cssText = "display:flex;align-items:center;gap:10px";
+        const n = el(r, "div", "", f.path.replace(/\.board$/i, "")); n.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+        btn(r, "Создать ссылку", "ghost", async function () { if (web.busy) return; const label = this.querySelector("span:last-child"); if (label) label.textContent = "Создаю…"; this.disabled = true; await web.share(f.path, { quiet: true }); if (page === "web") goto("web"); }, "lucide-share-2");
+      }
+      let seen = web.url; tickFn = () => { if (web.url !== seen) { seen = web.url; goto("web"); } setPill(); };
     }
     // ================= overview =================
     function pOverview(v, role) {
