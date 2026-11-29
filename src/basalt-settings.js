@@ -84,12 +84,21 @@
       if (window.__bsGlass) row(h, "Прозрачность окон и меню", "0 % — обычные сплошные окна. Чем больше, тем лучше видно то, что под ними.", slider(0, 100, 5, () => Math.round(window.__bsGlass.level() * 100), (v) => window.__bsGlass.set(v / 100), (v) => (v ? v + " %" : "выключена")));
       if (window.__bsGlass) {
         // the knobs of the kind chosen above; each kind remembers its own
-        const G = window.__bsGlass, tiles = h.querySelector(".bs-mats"), host = document.createElement("div"); host.className = "bs-knobs"; h.appendChild(host);
+        const G = window.__bsGlass, tiles = h.querySelector(".bs-mats"), host = document.createElement("div"); host.className = "bs-knobs";
+        // folded by default: one line instead of a wall of sliders; a search opens it, so nothing in it gets lost
+        const head = document.createElement("button"); head.className = "bs-more-head"; head.type = "button"; head.innerHTML = '<span class="bs-more-ic"></span><span class="bs-more-t"><b>Тонкая настройка</b><small></small></span>';
+        const more = document.createElement("div"); more.className = "bs-more"; const clip = document.createElement("div"); clip.className = "bs-more-clip"; clip.appendChild(host); more.appendChild(clip); h.append(head, more);
+        if (window.__bsApi) window.__bsApi.setIcon(head.firstChild, "lucide-chevron-right");
+        const wanted = () => { try { return localStorage.getItem("bs-glass-more") === "1"; } catch (e) { return false; } };
+        const unfold = (on) => { head.classList.toggle("is-open", on); head.setAttribute("aria-expanded", String(on)); more.classList.toggle("is-open", on); clip.inert = !on; };
+        unfold(!!S.query || wanted()); head.style.display = S.query ? "none" : "";
+        head.addEventListener("click", () => { const on = !more.classList.contains("is-open"); unfold(on); try { localStorage.setItem("bs-glass-more", on ? "1" : "0"); } catch (e) { /* private */ } });
         const live = (min, max, step, key, fmt) => { const f = slider(min, max, step, () => G.tune()[key], (v) => G.setTune({ [key]: v }), fmt); const r = f.querySelector("input"); r.addEventListener("input", () => G.setTune({ [key]: +r.value })); return f; };
         const pct = (v) => v + " %";
         const fill = () => {
           host.textContent = "";
           const name = { glass: "«Стекло»", frost: "«Матовое»", clear: "«Чистое»" }[G.type()];
+          head.querySelector("small").textContent = "Матовость, зерно, блик, цвет и другое для режима " + name;
           row(host, "Матовость", "Насколько сильно размыто то, что позади. Настройки ниже запоминаются отдельно для режима " + name + ".", live(0, 80, 1, "blur", (v) => v + " px"));
           row(host, "Зерно", "Мелкая шероховатость поверхности.", live(0, 100, 5, "grain", pct));
           row(host, "Блик", "Светлый отсвет по стеклу.", live(0, 100, 5, "glare", pct));
