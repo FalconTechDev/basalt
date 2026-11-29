@@ -1113,8 +1113,8 @@ body {
 
 .theme-light {
   --accent-h: 27;
-  --accent-l: 34%;
-  --accent-s: 50%;
+  --accent-l: 45%;
+  --accent-s: 40%;
 
   --background-modifier-box-shadow: rgba(42, 33, 26, 0.1);
   --background-modifier-cover: rgba(42, 33, 26, 0.08);
@@ -1126,18 +1126,18 @@ body {
   --color-accent-1: hsl(calc(var(--accent-h) - 1), calc(var(--accent-s) * 1.01), calc(var(--accent-l) * 1.075));
   --color-accent-2: hsl(calc(var(--accent-h) - 3), calc(var(--accent-s) * 1.02), calc(var(--accent-l) * 1.15));
   --color-accent-hsl: var(--accent-h), var(--accent-s), var(--accent-l);
-  --color-base-00: #ece7dd;
-  --color-base-05: #eae4d8;
-  --color-base-10: #e4dccd;
-  --color-base-100: #2a211a;
-  --color-base-20: #dcd2c3;
-  --color-base-25: #d5c9b6;
-  --color-base-30: #cdbfae;
-  --color-base-35: #c0ae97;
-  --color-base-40: #96795a;
-  --color-base-50: #655847;
-  --color-base-60: #5b4d40;
-  --color-base-70: #4f4235;
+  --color-base-00: #f5f2ec;
+  --color-base-05: #f2eee7;
+  --color-base-10: #efebe3;
+  --color-base-100: #443a31;
+  --color-base-20: #ece7de;
+  --color-base-25: #e6e0d5;
+  --color-base-30: #ded7ca;
+  --color-base-35: #d0c6b6;
+  --color-base-40: #ab9880;
+  --color-base-50: #887b6c;
+  --color-base-60: #796c5e;
+  --color-base-70: #6c6053;
   --color-blue: #1f5fc9;
   --color-blue-rgb: 31, 95, 201;
   --color-cyan: #00a8a5;
@@ -1157,11 +1157,11 @@ body {
 
   --highlight-mix-blend-mode: darken;
 
-  --input-shadow: inset 0 0 0 1px rgba(42, 33, 26, 0.14), 0 1px 2px rgba(42, 33, 26, 0.06);
-  --input-shadow-hover: inset 0 0 0 1px rgba(42, 33, 26, 0.2), 0 1px 3px rgba(42, 33, 26, 0.08);
+  --input-shadow: inset 0 0 0 1px rgba(68, 58, 49, 0.12), 0 1px 2px rgba(42, 33, 26, 0.06);
+  --input-shadow-hover: inset 0 0 0 1px rgba(68, 58, 49, 0.17), 0 1px 3px rgba(42, 33, 26, 0.08);
 
   --mono-rgb-0: 255, 250, 242;
-  --mono-rgb-100: 42, 33, 26;
+  --mono-rgb-100: 68, 58, 49;
 
   --shadow-edges: 0 0 transparent;
   --shadow-l: 0px 2px 6px rgba(42, 33, 26, 0.1), 0px 8px 24px rgba(42, 33, 26, 0.09), 0px 24px 64px rgba(42, 33, 26, 0.08);

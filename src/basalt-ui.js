@@ -81,10 +81,10 @@
     .modal-close-button:empty::after { content: none; }
     .modal-close-button:empty:hover { background: var(--interactive-accent); border-color: var(--interactive-accent); } .modal-close-button:empty:hover::before { background: var(--text-on-accent, #fff); }
     body.theme-light {
-      --background-primary: #eee7db; --background-primary-alt: #e5ddcf; --background-secondary: #dcd2c3; --background-secondary-alt: #d1c6b5;
-      --background-modifier-hover: rgba(107,68,41,.09); --background-modifier-border: #c3b4a0; --background-modifier-border-hover: #b3a18a; --background-modifier-active-hover: rgba(107,68,41,.16);
-      --divider-color: #c3b4a0; --text-normal: #2a211a; --text-muted: #5c4f42; --text-faint: #655847;
-      --titlebar-background: #dcd2c3; --titlebar-background-focused: #d1c6b5; --tab-container-background: #dcd2c3; --ribbon-background: #dcd2c3; --modal-background: #eee7db;
+      --background-primary: #f5f2ec; --background-primary-alt: #efebe3; --background-secondary: #ede9e1; --background-secondary-alt: #e8e3da;
+      --background-modifier-hover: rgba(120,90,62,.07); --background-modifier-border: #ded7ca; --background-modifier-border-hover: #cfc4b2; --background-modifier-active-hover: rgba(120,90,62,.12);
+      --divider-color: #e0d9cd; --text-normal: #443a31; --text-muted: #6c6053; --text-faint: #867969;
+      --titlebar-background: #ede9e1; --titlebar-background-focused: #e8e3da; --tab-container-background: #ede9e1; --ribbon-background: #ede9e1; --modal-background: #f5f2ec;
     }
     body.theme-dark {
       --background-primary: #17130f; --background-primary-alt: #1b1612; --background-secondary: #0f0c0a; --background-secondary-alt: #0c0a09;
@@ -154,12 +154,12 @@
   // ---- Basalt look for the settings window (tokens scoped to .mod-settings, so the rest of the app is untouched)
   // default accent = copper; a colour the user picks in Appearance sets --accent-h/s/l on <body> and wins over these
   const THEME_CSS = `
-    body.theme-light { --accent-h: 27; --accent-s: 50%; --accent-l: 34%; }
+    body.theme-light { --accent-h: 27; --accent-s: 40%; --accent-l: 45%; }
     body.theme-dark { --accent-h: 27; --accent-s: 50%; --accent-l: 57%; }
     .modal.mod-settings {
-      --background-primary: #e6dfd6; --background-secondary: #ddd3c7; --background-modifier-hover: #ebe3d8; --background-modifier-border: #cdbfae;
-      --divider-color: #cdbfae; --text-normal: #2a211a; --text-muted: #5c4f42; --text-faint: #655847;
-      --settings-background: #dcd2c3; --modal-sidebar-background: #d1c6b5; --setting-items-background: #eee7db; --setting-items-radius: 0; --setting-items-border-width: 0px;
+      --background-primary: #f2eee7; --background-secondary: #ede9e1; --background-modifier-hover: #e9e4db; --background-modifier-border: #ded7ca;
+      --divider-color: #ded7ca; --text-normal: #443a31; --text-muted: #6c6053; --text-faint: #867969;
+      --settings-background: #ede9e1; --modal-sidebar-background: #e8e3da; --setting-items-background: #f5f2ec; --setting-items-radius: 0; --setting-items-border-width: 0px;
       --radius-s: 4px; --radius-m: 5px; --radius-l: 6px;
       --bs-cut: var(--bs-cut-lg);
     }

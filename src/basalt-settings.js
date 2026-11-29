@@ -77,11 +77,33 @@
       if (window.__bsGlass) {
         // three samples instead of a list of names: each shows what it does to the colours behind it
         const box = document.createElement("div"); box.className = "bs-mats";
-        const tiles = [["glass", "Стекло", "Яркое, с бликом: цвета позади видны сквозь него"], ["frost", "Матовое", "Спокойное, с зерном: позади только мягкие пятна"], ["clear", "Чистое", "Тонкое и без эффектов: позади всё читается"]].map(([v, name, about]) => { const b = document.createElement("button"); b.className = "bs-mat"; b.dataset.kind = v; b.innerHTML = '<span class="bs-mat-view"><i></i><i></i><i></i><span class="bs-mat-pane"></span></span><b></b><small></small>'; b.querySelector("b").textContent = name; b.querySelector("small").textContent = about; b.addEventListener("click", () => { window.__bsGlass.setType(v); mark(); }); box.appendChild(b); return b; });
+        const tiles = [["glass", "Стекло", "Яркое, с бликом: цвета позади видны сквозь него"], ["frost", "Матовое", "Спокойное, с зерном: позади только мягкие пятна"], ["clear", "Чистое", "Тонкое и без эффектов: позади всё читается"]].map(([v, name, about]) => { const b = document.createElement("button"); b.className = "bs-mat"; b.dataset.kind = v; b.innerHTML = '<span class="bs-mat-view"><i></i><i></i><i></i><span class="bs-mat-pane"></span></span><b></b><small></small>'; b.querySelector("b").textContent = name; b.querySelector("small").textContent = about; b.addEventListener("click", () => { window.__bsGlass.setType(v); mark(); if (box.__tune) box.__tune(); }); box.appendChild(b); return b; });
         const mark = () => tiles.forEach((b) => { b.classList.toggle("is-on", b.dataset.kind === window.__bsGlass.type()); b.setAttribute("aria-pressed", String(b.dataset.kind === window.__bsGlass.type())); });
         mark(); row(h, "Вид прозрачности", "Действует на все окна, меню и панели.", box).classList.add("is-stack");
       }
       if (window.__bsGlass) row(h, "Прозрачность окон и меню", "0 % — обычные сплошные окна. Чем больше, тем лучше видно то, что под ними.", slider(0, 100, 5, () => Math.round(window.__bsGlass.level() * 100), (v) => window.__bsGlass.set(v / 100), (v) => (v ? v + " %" : "выключена")));
+      if (window.__bsGlass) {
+        // the knobs of the kind chosen above; each kind remembers its own
+        const G = window.__bsGlass, tiles = h.querySelector(".bs-mats"), host = document.createElement("div"); host.className = "bs-knobs"; h.appendChild(host);
+        const live = (min, max, step, key, fmt) => { const f = slider(min, max, step, () => G.tune()[key], (v) => G.setTune({ [key]: v }), fmt); const r = f.querySelector("input"); r.addEventListener("input", () => G.setTune({ [key]: +r.value })); return f; };
+        const pct = (v) => v + " %";
+        const fill = () => {
+          host.textContent = "";
+          const name = { glass: "«Стекло»", frost: "«Матовое»", clear: "«Чистое»" }[G.type()];
+          row(host, "Матовость", "Насколько сильно размыто то, что позади. Настройки ниже запоминаются отдельно для режима " + name + ".", live(0, 80, 1, "blur", (v) => v + " px"));
+          row(host, "Зерно", "Мелкая шероховатость поверхности.", live(0, 100, 5, "grain", pct));
+          row(host, "Блик", "Светлый отсвет по стеклу.", live(0, 100, 5, "glare", pct));
+          row(host, "Кромка", "Яркость рамки вокруг окон.", live(0, 100, 5, "edge", pct));
+          row(host, "Насыщенность", "Яркость цветов, которые просвечивают.", live(50, 220, 5, "sat", pct));
+          row(host, "Затемнение фона", "Насколько темнеет всё позади открытого окна.", live(0, 80, 2, "dim", pct));
+          const color = document.createElement("input"); color.type = "color"; color.value = G.tune().tintColor; color.addEventListener("input", () => G.setTune({ tintColor: color.value, tint: G.tune().tint || 14 }));
+          color.addEventListener("change", () => fill());
+          row(host, "Цвет поверх", "Оттенок самих окон, меню и панелей.", color);
+          row(host, "Сила цвета", "0 % — без оттенка.", live(0, 60, 2, "tint", pct));
+          row(host, "Вернуть как было", "Заводские значения режима " + name + ".", button("Сбросить", () => { G.resetTune(); fill(); }));
+        };
+        if (tiles) tiles.__tune = fill; fill();
+      }
       head(h, "Шрифты");
       for (const [k, t] of [["interfaceFontFamily", "Шрифт интерфейса"], ["textFontFamily", "Шрифт текста"], ["monospaceFontFamily", "Моноширинный шрифт"]]) row(h, t, "Название шрифта, установленного в системе. Пусто: по умолчанию.", text(() => cfg(k), (v) => { setCfg(k, v); app.updateFontFamily(); }, "по умолчанию"));
       head(h, "CSS-сниппеты");

@@ -432,33 +432,39 @@
       const cards = el(v, "div", "bsm-cards");
       const big = (ic, t, d, fn) => { const c = el(cards, "div", "bsm-bigcard"); const i = el(c, "div", "bsm-bigic"); api.setIcon(i, ic); el(c, "div", "bsm-bigt", t); el(c, "div", "bsm-bigd", d); const st = el(c, "div", "bsm-bigs"); c.onclick = fn; return st; };
       const s1 = big("lucide-box", "Этот проект", "Поделиться этим хранилищем: выберите файлы и пригласите людей", () => goto("ov")); big("lucide-log-in", "Подключиться к проекту", "Вам прислали код приглашения? Вставьте его и откройте общий проект", () => goto("join"));
-      const s3 = big("lucide-smartphone", "Доска по ссылке", "Показать одну доску на телефоне: человек открывает ссылку в браузере и только смотрит", () => goto("web"));
-      tickFn = () => { const st = stateOf(), t = st.on ? "Раздача включена · " + (st.n ? "онлайн " + (st.n + 1) : "вы один") : "Раздача выключена"; if (s1.textContent !== t) s1.textContent = t; const w = window.__bsBoardWeb, wt = w && w.url ? "Ссылка включена · " + w.path.split("/").pop().replace(/\.board$/i, "") : "Ссылка выключена"; if (s3.textContent !== wt) s3.textContent = wt; setPill(); }; tickFn();
+      const s3 = big("lucide-smartphone", "Доска по ссылке", "Показать доски на телефоне: человек открывает ссылку в браузере и только смотрит", () => goto("web"));
+      tickFn = () => { const st = stateOf(), t = st.on ? "Раздача включена · " + (st.n ? "онлайн " + (st.n + 1) : "вы один") : "Раздача выключена"; if (s1.textContent !== t) s1.textContent = t; const w = window.__bsBoardWeb, on = w ? w.list() : [], wt = !on.length ? "Ссылки выключены" : on.length === 1 ? "Ссылка включена · " + on[0].name : "Досок по ссылке: " + on.length; if (s3.textContent !== wt) s3.textContent = wt; setPill(); }; tickFn();
     }
     // ================= one board as a web page =================
     function pWeb(v) {
       const web = window.__bsBoardWeb; const back = btn(v, "Назад", "ghost", () => goto("home"), "lucide-arrow-left"); back.style.alignSelf = "flex-start";
       if (!web) { el(v, "div", "bsm-s2", "Модуль ссылок не загрузился: перезапустите Basalt."); return; }
-      if (web.url) {
-        const c = card(v, "Сейчас доступна: " + web.path.split("/").pop().replace(/\.board$/i, ""));
-        const inp = el(c, "input", "bsm-input"); inp.readOnly = true; inp.value = web.url; inp.style.width = "100%"; inp.onfocus = () => inp.select();
-        el(c, "div", "bsm-s2 bsm-hintline", "Отправьте ссылку человеку. Она открывается на телефоне и на компьютере, редактировать он не может. Работает, пока открыт Basalt.");
-        const row = el(c, "div", "bsm-qa"); btn(row, "Скопировать ссылку", "", function () { copyTo(this, web.url); }, "lucide-copy"); btn(row, "Остановить", "ghost", () => { web.stop(); goto("web"); }, "lucide-square"); var statsBox = el(c, "div"); if (web.renderStats) web.renderStats(statsBox);
+      // every shared board has its own card: link, copy, stop, viewers
+      const live = web.list(), boxes = [];
+      for (const it of live) {
+        const c = card(v, "Сейчас доступна: " + it.name);
+        const inp = el(c, "input", "bsm-input"); inp.readOnly = true; inp.value = it.url; inp.style.width = "100%"; inp.onfocus = () => inp.select();
+        const row = el(c, "div", "bsm-qa"); btn(row, "Скопировать ссылку", "", function () { copyTo(this, web.urlOf(it.path)); }, "lucide-copy"); btn(row, "Остановить", "ghost", () => { web.stop(it.path); goto("web"); }, "lucide-square");
+        const box = el(c, "div"); web.renderStats(box, it.path); boxes.push({ box, path: it.path, inp });
       }
+      if (live.length > 1) btn(v, "Остановить все ссылки", "ghost", () => { web.stop(); goto("web"); }, "lucide-square").style.alignSelf = "flex-start";
+      if (live.length) el(v, "div", "bsm-s2 bsm-hintline", "Каждая ссылка открывает только свою доску. Работает, пока открыт Basalt; изменения доходят, пока доска открыта во вкладке.");
       const active = app.workspace.getActiveFile && app.workspace.getActiveFile(), openPath = (app.workspace.getLeavesOfType("basalt-board")[0] || {}).view;
       const first0 = (openPath && openPath.path) || (active && active.path);
-      const boards = app.vault.getFiles().filter((f) => f.extension === "board").sort((a, b) => (b.path === first0) - (a.path === first0) || b.stat.mtime - a.stat.mtime);
-      if (web.url && !boards.some((f) => f.path !== web.path)) { let seen0 = web.url; tickFn = () => { if (web.url !== seen0) { seen0 = web.url; goto("web"); } else if (statsBox && statsBox.isConnected && web.renderStats) web.renderStats(statsBox); setPill(); }; return; }
-      const list = card(v, web.url ? "Другая доска (прежняя ссылка отключится)" : "Какую доску показать");
-      if (!boards.length) el(list, "div", "bsm-s2", "В этом хранилище пока нет досок.");
-      const rows = el(list, "div"); rows.style.cssText = "display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto";
-      for (const f of boards) {
-        if (web.url && web.path === f.path) continue;
-        const r = el(rows, "div"); r.style.cssText = "display:flex;align-items:center;gap:10px";
-        const n = el(r, "div", "", f.path.replace(/\.board$/i, "")); n.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
-        btn(r, "Создать ссылку", "ghost", async function () { if (web.busy) return; const label = this.querySelector("span:last-child"); if (label) label.textContent = "Создаю…"; this.disabled = true; await web.share(f.path, { quiet: true }); if (page === "web") goto("web"); }, "lucide-share-2");
+      const on = new Set(live.map((x) => x.path));
+      const rest = app.vault.getFiles().filter((f) => f.extension === "board" && !on.has(f.path)).sort((a, b) => (b.path === first0) - (a.path === first0) || b.stat.mtime - a.stat.mtime);
+      if (rest.length || !live.length) {
+        const list = card(v, live.length ? "Добавить ещё доску" : "Какую доску показать");
+        if (!rest.length) el(list, "div", "bsm-s2", "В этом хранилище пока нет досок.");
+        const rows = el(list, "div"); rows.style.cssText = "display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto";
+        for (const f of rest) {
+          const r = el(rows, "div"); r.style.cssText = "display:flex;align-items:center;gap:10px";
+          const n = el(r, "div", "", f.path.replace(/\.board$/i, "")); n.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+          btn(r, "Создать ссылку", "ghost", async function () { if (web.busy) return; const label = this.querySelector("span:last-child"); if (label) label.textContent = "Создаю…"; this.disabled = true; await web.share(f.path, { quiet: true }); if (page === "web") goto("web"); }, "lucide-share-2");
+        }
       }
-      let seen = web.url; tickFn = () => { if (web.url !== seen) { seen = web.url; goto("web"); } else if (statsBox && statsBox.isConnected && web.renderStats) web.renderStats(statsBox); setPill(); };
+      const sig = () => web.list().map((x) => x.path).join("\n"); let seen = sig();
+      tickFn = () => { if (sig() !== seen) { seen = sig(); goto("web"); } else for (const b of boxes) { if (!b.box.isConnected) continue; web.renderStats(b.box, b.path); const u = web.urlOf(b.path); if (b.inp.value !== u) b.inp.value = u; } setPill(); };
     }
     // ================= overview =================
     function pOverview(v, role) {
