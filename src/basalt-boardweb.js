@@ -112,15 +112,67 @@ const up=(e)=>pts.delete(e.pointerId);stage.addEventListener("pointerup",up);sta
 stage.addEventListener("wheel",(e)=>{e.preventDefault();touched=true;zoom(Math.exp(-e.deltaY*.0015),e.clientX,e.clientY)},{passive:false});
 document.getElementById("fit").onclick=fit;
 addEventListener("resize",()=>{if(!touched)start()});
-let timer=0,running=false;
+let timer=0,running=false,me="";
+try{me=localStorage.getItem("bs-viewer")||""}catch(e){}
+if(!/^[a-z0-9]{12,32}$/.test(me)){me=(Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)+"000000000000").slice(0,16);try{localStorage.setItem("bs-viewer",me)}catch(e){}}
 function show(t){if(t===last)return;const first=!last;draw(JSON.parse(t));last=t;if(first)start();else apply()}
 // every request has a time limit: one that hangs on a mobile network must not stop the updates for good
 async function load(){if(running)return;running=true;clearTimeout(timer);const stop=new AbortController(),limit=setTimeout(()=>stop.abort(),12000);
-try{const r=await fetch("data?"+Date.now(),{cache:"no-store",signal:stop.signal});if(!r.ok)throw 0;const t=await r.text();show(t);state.hidden=true}catch(e){state.hidden=false;state.textContent="нет связи"}
+try{const r=await fetch("data?v="+me+(document.hidden?"&away=1":"")+"&t="+Date.now(),{cache:"no-store",signal:stop.signal});if(!r.ok)throw 0;const t=await r.text();show(t);state.hidden=true}catch(e){state.hidden=false;state.textContent="нет связи"}
 clearTimeout(limit);running=false;timer=setTimeout(load,document.hidden?15000:2000)}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});addEventListener("pageshow",load);addEventListener("online",load);
 if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
 </script></body></html>`;
+
+  // ---------------------------------------------------------------- who is looking: counted here, kept only while the link lives
+  const ONLINE = 25000; // a hidden tab asks every 15 s
+  function seen(req) {
+    if (!current) return; const q = new URLSearchParams(String(req.url || "").split("?")[1] || ""), id = q.get("v") || ""; if (!/^[a-z0-9]{12,32}$/.test(id)) return;
+    const st = current.stats, now = Date.now(); let v = st.viewers.get(id);
+    if (!v) { if (st.viewers.size >= 500) return; v = { n: st.viewers.size + 1, first: now, last: now, watched: 0, phone: /Mobi|Android|iPhone|iPad/i.test(String(req.headers["user-agent"] || "")), away: false }; st.viewers.set(id, v); notice("Доску открыл новый зритель" + (v.phone ? " с телефона" : " с компьютера"), 5000); }
+    const gap = now - v.last; v.away = q.get("away") === "1"; if (gap < ONLINE && !v.away) v.watched += gap; v.last = now;
+    st.peak = Math.max(st.peak, online(st).length);
+  }
+  const online = (st) => Array.from(st.viewers.values()).filter((v) => Date.now() - v.last < ONLINE);
+  function statsNow() {
+    if (!current) return null; const st = current.stats, now = online(st);
+    return { path: current.path, since: st.since, opens: st.opens, total: st.viewers.size, online: now.length, watching: now.filter((v) => !v.away).length, peak: st.peak, viewers: Array.from(st.viewers.values()).sort((a, b) => b.last - a.last).map((v) => ({ n: v.n, phone: v.phone, online: Date.now() - v.last < ONLINE, away: v.away, first: v.first, last: v.last, watched: v.watched })) };
+  }
+  const span = (ms) => { const m = Math.floor(ms / 60000); return ms < 60000 ? Math.max(1, Math.round(ms / 1000)) + " с" : m < 60 ? m + " мин" : Math.floor(m / 60) + " ч " + (m % 60) + " мин"; };
+
+  // a block of numbers and the list of viewers, used by the link window and by "Совместная работа"
+  function renderStats(box) {
+    const d = statsNow(); box.textContent = ""; if (!d) return;
+    const grid = box.createDiv(); grid.style.cssText = "display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0";
+    for (const [num, label] of [[d.online, "смотрят сейчас"], [d.total, "всего зрителей"], [d.peak, "максимум разом"], [d.opens, "открытий страницы"]]) { const c = grid.createDiv(); c.style.cssText = "border:1px solid var(--background-modifier-border);border-radius:6px;padding:8px 10px"; c.createDiv({ text: String(num) }).style.cssText = "font-size:22px;font-weight:700;line-height:1.2"; c.createDiv({ text: label }).style.cssText = "font-size:var(--font-ui-smaller);color:var(--text-muted)"; }
+    box.createDiv({ text: "Ссылка включена " + span(Date.now() - d.since) }).style.cssText = "font-size:var(--font-ui-smaller);color:var(--text-muted);margin-bottom:6px";
+    const list = box.createDiv(); list.style.cssText = "display:flex;flex-direction:column;gap:4px;max-height:160px;overflow:auto";
+    if (!d.viewers.length) list.createDiv({ text: "Пока никто не открывал." }).style.color = "var(--text-muted)";
+    for (const v of d.viewers) {
+      const r = list.createDiv(); r.style.cssText = "display:flex;gap:8px;align-items:center";
+      const dot = r.createSpan(); dot.style.cssText = "width:8px;height:8px;border-radius:50%;flex:none;background:" + (v.online ? (v.away ? "#f2c94c" : "#3ecf7a") : "var(--text-faint)");
+      r.createSpan({ text: "Зритель " + v.n + " · " + (v.phone ? "телефон" : "компьютер") }).style.flex = "1";
+      r.createSpan({ text: (v.online ? (v.away ? "вкладка свёрнута" : "смотрит") : "ушёл " + span(Date.now() - v.last) + " назад") + " · смотрел " + span(v.watched) }).style.cssText = "color:var(--text-muted);font-size:var(--font-ui-smaller)";
+    }
+  }
+
+  // ---------------------------------------------------------------- the marks: on the board, in the file list and in the status bar
+  const markStyle = document.createElement("style");
+  markStyle.textContent = ".bs-web-pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;margin-right:6px;border-radius:12px;border:1px solid rgba(62,207,122,.55);background:rgba(62,207,122,.12);color:var(--text-normal);font-size:12px;white-space:nowrap;cursor:var(--cursor-link,pointer)}.bs-web-pill i{width:7px;height:7px;border-radius:50%;background:#3ecf7a;box-shadow:0 0 0 3px rgba(62,207,122,.22)}.bsf-r.bs-web-shared::after{content:'';flex:none;margin-left:auto;margin-right:4px;width:7px;height:7px;border-radius:50%;background:#3ecf7a;box-shadow:0 0 0 3px rgba(62,207,122,.22)}";
+  const pillText = (d) => "по ссылке · " + (d.online ? "смотрят " + d.online : "никто не смотрит");
+  function paintMarks() {
+    const d = statsNow();
+    document.querySelectorAll(".bsf-r.bs-web-shared").forEach((r) => { if (!d || r.dataset.path !== d.path) r.classList.remove("bs-web-shared"); });
+    if (d) document.querySelectorAll(".bsf-r").forEach((r) => { if (r.dataset.path === d.path) { r.classList.add("bs-web-shared"); r.setAttribute("aria-label", "Доска раздаётся по ссылке"); } });
+    for (const l of app.workspace.getLeavesOfType("basalt-board")) {
+      const box = l.view && l.view.containerEl, actions = box && box.querySelector(".view-actions"); if (!actions) continue;
+      let pill = actions.querySelector(".bs-web-pill");
+      if (!d || l.view.path !== d.path) { if (pill) pill.remove(); continue; }
+      if (!pill) { pill = document.createElement("div"); pill.className = "bs-web-pill"; pill.appendChild(document.createElement("i")); pill.appendChild(document.createElement("span")); pill.onclick = () => openDialog(); actions.prepend(pill); }
+      const t = pillText(d); if (pill.lastChild.textContent !== t) pill.lastChild.textContent = t;
+    }
+    if (status && d) { const t = "● " + pillText(d); if (status.textContent !== t) status.textContent = t; }
+  }
 
   // ---------------------------------------------------------------- the server: this machine only, one secret path
   function serve(token) {
@@ -130,8 +182,8 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
       const url = String(req.url || "").split("?")[0];
       // text goes out compressed: the way through the tunnel is the slow part
       const send = (type, text) => { const h = head(type); let body = Buffer.from(text, "utf8"); if (/\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) { body = require("zlib").gzipSync(body); h["Content-Encoding"] = "gzip"; h.Vary = "Accept-Encoding"; } h["Content-Length"] = body.length; res.writeHead(200, h); res.end(body); };
-      if (req.method === "GET" && url === "/" + token + "/") { send("text/html; charset=utf-8", PAGE.replace("/*FIRST*/null", () => snapshot().replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"))); return; }
-      if (req.method === "GET" && url === "/" + token + "/data") { send("application/json; charset=utf-8", snapshot()); return; }
+      if (req.method === "GET" && url === "/" + token + "/") { if (current) current.stats.opens++; send("text/html; charset=utf-8", PAGE.replace("/*FIRST*/null", () => snapshot().replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"))); return; }
+      if (req.method === "GET" && url === "/" + token + "/data") { seen(req); send("application/json; charset=utf-8", snapshot()); return; }
       const pic = req.method === "GET" && url.startsWith("/" + token + "/img/") && current && current.assets.get(url.slice(token.length + 6));
       if (pic) { const h = head(pic.type); h["Cache-Control"] = "private, max-age=86400, immutable"; h["Content-Length"] = pic.body.length; res.writeHead(200, h); res.end(pic.body); return; }
       res.writeHead(404, head("text/plain")); res.end("not found");
@@ -178,7 +230,7 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
   function keepAwake(on) { try { const e = window.require("electron"), remote = e.remote || window.electron.remote; remote.getCurrentWebContents().setBackgroundThrottling(!on); } catch (er) { /* no remote: the window just answers slower when hidden */ } }
   function stop() {
     const c = current; current = null; if (!c) return;
-    keepAwake(false);
+    keepAwake(false); setTimeout(paintMarks, 0);
     try { if (c.child) c.child.kill(); } catch (e) { /* gone */ }
     try { c.server.close(); if (c.server.closeAllConnections) c.server.closeAllConnections(); } catch (e) { /* closed */ }
     if (status) { status.remove(); status = null; }
@@ -196,6 +248,7 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
     c.createEl("p", { text: "Отправьте эту ссылку: она открывается на телефоне и на компьютере, смотреть можно без установки. Изменения появляются у зрителя через несколько секунд." });
     const inp = c.createEl("input", { attr: { readonly: "readonly", style: "width:100%" } }); inp.value = current.url; inp.onfocus = () => inp.select();
     c.createEl("p", { text: "Увидеть доску сможет любой, у кого есть ссылка; редактировать нельзя. Ссылка работает, пока открыт Базальт, и перестаёт работать после «Остановить».", attr: { style: "opacity:.7;font-size:var(--font-ui-smaller)" } });
+    const box = c.createDiv(); renderStats(box); const tick = window.setInterval(() => { if (!box.isConnected || !current) { window.clearInterval(tick); return; } renderStats(box); }, 2000);
     const row = c.createDiv({ cls: "modal-button-container" });
     row.createEl("button", { text: "Остановить", cls: "mod-warning" }).onclick = () => { stop(); M.close(); notice("Ссылка больше не работает"); };
     row.createEl("button", { text: "Скопировать", cls: "mod-cta" }).onclick = () => { copyText(current.url); notice("Ссылка скопирована"); };
@@ -214,7 +267,7 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
       if (!opts.local && !opts.agreed && !(await agreed())) return null;
       stop();
       const token = require("crypto").randomBytes(18).toString("base64url"), server = await serve(token), port = server.address().port;
-      current = { path, server, port, token, child: null, url: "", snapshot: "", assets: new Map() };
+      current = { path, server, port, token, child: null, url: "", snapshot: "", assets: new Map(), stats: { since: Date.now(), opens: 0, peak: 0, viewers: new Map() } };
       keepAwake(true);
       snapshot();
       if (opts.local) { current.url = "http://127.0.0.1:" + port + "/" + token + "/"; }
@@ -225,7 +278,7 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
     finally { busy = false; }
   }
 
-  window.__bsBoardWeb = { share, stop, get url() { return current ? current.url : ""; }, get path() { return current ? current.path : ""; }, get busy() { return busy; } };
+  window.__bsBoardWeb = { share, stop, get url() { return current ? current.url : ""; }, get path() { return current ? current.path : ""; }, get busy() { return busy; }, stats: statsNow, renderStats };
   window.addEventListener("beforeunload", stop);
   process.on("exit", stop);
 
@@ -239,5 +292,6 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
     // a button in the header of every open board
     const buttons = () => { for (const l of app.workspace.getLeavesOfType("basalt-board")) { const v = l.view; if (v && v.addAction && !v.__bsWebButton) { v.__bsWebButton = true; v.addAction("lucide-share-2", "Поделиться ссылкой (открыть на телефоне)", () => share(v.path)); } } };
     app.workspace.on("layout-change", buttons); buttons();
+    document.head.appendChild(markStyle); window.setInterval(() => { try { paintMarks(); } catch (e) { console.error("[board-web] marks", e); } }, 1000);
   }, 600);
 })();
