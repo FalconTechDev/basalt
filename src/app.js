@@ -66340,15 +66340,16 @@ function ng21ChromeLink(Child, getParent) {
 
 function ng21Svg(inner) {
   const span = document.createElement("span");
-  span.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+  span.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
   return span.firstChild;
 }
 
+// one grid for all of them: 16 x 16, drawn between 3.5 and 12.5, the same line and the same corners
 const NG21_SVG = {
-  minimize: '<path d="M5 12h14"/>',
-  maximize: '<rect x="5" y="5" width="14" height="14" rx="1"/>',
-  restore: '<rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5h10"/>',
-  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  minimize: '<path d="M3.5 8h9"/>',
+  maximize: '<rect x="3.5" y="3.5" width="9" height="9" rx="2.2"/>',
+  restore: '<rect x="3.5" y="5.5" width="7" height="7" rx="1.8"/><path d="M6 3.5h4.3a2.2 2.2 0 0 1 2.2 2.2V10"/>',
+  close: '<path d="M4 4l8 8M12 4l-8 8"/>',
 };
 
 // =====================================================================================================================

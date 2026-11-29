@@ -25689,4 +25689,53 @@ html[data-glass="off"] body.theme-light{
 .osb-comb-tile .osb-comb-pic{
     height:44px
 }
+html body .titlebar-button-container .titlebar-button,html body .titlebar-button-container .titlebar-button:active,html body .titlebar-button-container .titlebar-button:hover,html body .titlebar-button-container .titlebar-button:focus-visible{
+    transform:none!important;
+    scale:none!important;
+    translate:none!important;
+    filter:none!important;
+    background:transparent!important;
+    box-shadow:none!important;
+    border:0!important;
+    border-radius:0!important
+}
+html body .titlebar-button-container .titlebar-button{
+    position:relative;
+    isolation:isolate;
+    color:var(--text-muted);
+    transition:color .12s ease
+}
+html body .titlebar-button-container .titlebar-button::before{
+    content:"";
+    position:absolute;
+    inset:5px 5px;
+    z-index:-1;
+    border-radius:var(--bs-r-ctl,7px);
+    background:transparent;
+    transition:background-color .12s ease;
+    pointer-events:none
+}
+html body .titlebar-button-container .titlebar-button:hover{
+    color:var(--text-normal)
+}
+html body .titlebar-button-container .titlebar-button:hover::before{
+    background:color-mix(in srgb,var(--text-normal) 11%,transparent)
+}
+html body .titlebar-button-container .titlebar-button:active::before{
+    background:color-mix(in srgb,var(--text-normal) 19%,transparent)
+}
+html body .titlebar-button-container .titlebar-button.mod-close:hover{
+    color:#fff
+}
+html body .titlebar-button-container .titlebar-button.mod-close:hover::before{
+    background:var(--bs-danger,#e5484d)
+}
+html body .titlebar-button-container .titlebar-button.mod-close:active::before{
+    background:color-mix(in srgb,var(--bs-danger,#e5484d) 78%,#000)
+}
+html body .titlebar-button-container .titlebar-button svg{
+    width:16px!important;
+    height:16px!important;
+    pointer-events:none
+}
 

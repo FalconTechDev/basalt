@@ -228,3 +228,20 @@ html[data-glass="off"] body.theme-light { --mat-dim: rgba(86, 70, 52, .2); --mat
 .osb-combpop .osb-comb-shape button.is-on, .osb-lp .osb-comb-shape button.is-on { color: var(--text-normal); border-color: var(--interactive-accent); background: var(--bs-on-bg); }
 .osb-comb-pic .t { stroke-width: 2.4; }
 .osb-comb-tile .osb-comb-pic { height: 44px; }
+
+/* ===== the window buttons =====
+   Nothing about them may move when pressed: a button that shrank under the pointer lost every click made near its edge
+   (and in a maximized window the cross sits in the very corner of the screen). The press shows only in the colour. */
+html body .titlebar-button-container .titlebar-button, html body .titlebar-button-container .titlebar-button:active, html body .titlebar-button-container .titlebar-button:hover, html body .titlebar-button-container .titlebar-button:focus-visible {
+	transform: none !important; scale: none !important; translate: none !important; filter: none !important; background: transparent !important; box-shadow: none !important; border: 0 !important; border-radius: 0 !important;
+}
+html body .titlebar-button-container .titlebar-button { position: relative; isolation: isolate; color: var(--text-muted); transition: color .12s ease; }
+/* the highlight is a rounded plate inside the button; the button itself, which takes the click, keeps its whole area */
+html body .titlebar-button-container .titlebar-button::before { content: ""; position: absolute; inset: 5px 5px; z-index: -1; border-radius: var(--bs-r-ctl, 7px); background: transparent; transition: background-color .12s ease; pointer-events: none; }
+html body .titlebar-button-container .titlebar-button:hover { color: var(--text-normal); }
+html body .titlebar-button-container .titlebar-button:hover::before { background: color-mix(in srgb, var(--text-normal) 11%, transparent); }
+html body .titlebar-button-container .titlebar-button:active::before { background: color-mix(in srgb, var(--text-normal) 19%, transparent); }
+html body .titlebar-button-container .titlebar-button.mod-close:hover { color: #fff; }
+html body .titlebar-button-container .titlebar-button.mod-close:hover::before { background: var(--bs-danger, #e5484d); }
+html body .titlebar-button-container .titlebar-button.mod-close:active::before { background: color-mix(in srgb, var(--bs-danger, #e5484d) 78%, #000); }
+html body .titlebar-button-container .titlebar-button svg { width: 16px !important; height: 16px !important; pointer-events: none; }
