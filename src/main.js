@@ -383,7 +383,7 @@ module.exports = function start(resources, events) {
 			contextMenu(win, target, p);
 		});
 		spell(wc);
-		// closing: show the "saving" screen, let the renderer flush what it must, then destroy the window at once (waiting for the page to unload takes seconds)
+		// closing: the window leaves the screen at once; the renderer flushes what it must out of sight, then the window is destroyed (waiting for the page to unload takes seconds)
 		win.webContents.on('will-prevent-unload', (e) => e.preventDefault());
 		win.on('close', (e) => {
 			remember(); writeJson(id, state);
@@ -392,6 +392,8 @@ module.exports = function start(resources, events) {
 			e.preventDefault(); win.__closing = true;
 			const finish = () => attempt(() => { if (!win.isDestroyed()) win.destroy(); });
 			const guard = setTimeout(finish, 4000);
+			// nobody has to watch the saving: it goes on in the hidden window, at full speed
+			attempt(() => wc.setBackgroundThrottling(false)); attempt(() => win.hide());
 			attempt(() => wc.executeJavaScript('window.__bsFlushAndClose ? window.__bsFlushAndClose() : null').then(() => { clearTimeout(guard); finish(); }, () => { clearTimeout(guard); finish(); }));
 		});
 		win.on('closed', () => { delete windows[id]; if (!quitting && (starterWindow || Object.keys(windows).length > 0)) markOpen(id, false); });
@@ -743,6 +745,8 @@ module.exports = function start(resources, events) {
 	}
 
 	// ---------- application events ----------
+	// the cross of the title bar: asked for directly, without going through the remote bridge
+	ipcMain.on('window-close-self', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w && !w.isDestroyed()) w.close(); });
 	let launchUrl = null;
 	app.on('will-finish-launching', () => { app.once('open-url', (e, url) => { e.preventDefault(); launchUrl = url; }); });
 	app.on('web-contents-created', (e, wc) => {

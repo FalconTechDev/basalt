@@ -66404,7 +66404,17 @@ function ng21DefineTitlebar(host) {
         this._syncMaxButton();
       }
       if (eWin.closable) {
-        const btn = this._addButton("mod-close", NG21_SVG.close, () => eWin.close());
+        // once per press, whichever arrives first: the click, or the release over the button when the system swallowed the click
+        let asked = 0, pressed = false;
+        const closeNow = () => {
+          if (Date.now() - asked < 1000) return;
+          asked = Date.now();
+          try { window.require("electron").ipcRenderer.send("window-close-self"); } catch (e) { eWin.close(); }
+        };
+        const btn = this._addButton("mod-close", NG21_SVG.close, closeNow);
+        btn.addEventListener("pointerdown", (e) => { pressed = e.button === 0; });
+        btn.addEventListener("pointerleave", () => { pressed = false; });
+        btn.addEventListener("pointerup", (e) => { if (pressed && e.button === 0) { pressed = false; closeNow(); } });
         queueMicrotask(() => host.setTooltip(btn, host.t.interface.window.closeWindow(), { delay: host.TOOLTIP_DELAY }));
       }
     }
