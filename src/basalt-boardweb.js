@@ -1,8 +1,7 @@
-// Share one board as a web page: a small read-only server on this computer plus a Cloudflare quick tunnel, so a link
-// opens on a phone from anywhere while Basalt is running. Only that one board is served, under a secret path.
+// Share one board as a web page: a small read-only server on this computer plus an SSH tunnel through localhost.run,
+// so a link opens on a phone from anywhere while Basalt is running. Only that one board is served, under a secret path.
 (() => {
   "use strict";
-  const DOWNLOAD = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe";
   let current = null; // { path, server, port, token, child, url, snapshot, modal }
 
   const notice = (t, ms) => new window.__bsApi.Notice(t, ms || 4000);
@@ -100,54 +99,38 @@ load()})();
     return new Promise((resolve, reject) => { server.on("error", reject); server.listen(0, "127.0.0.1", () => resolve(server)); });
   }
 
-  // ---------------------------------------------------------------- cloudflared
-  const binPath = () => { const p = require("path"); const base = process.env.APPDATA || p.join(require("os").homedir(), ".config"); return p.join(base, "Basalt", "bin", process.platform === "win32" ? "cloudflared.exe" : "cloudflared"); };
-  function findBinary() {
-    const fs = require("fs"), p = require("path");
-    if (process.env.BASALT_CLOUDFLARED && fs.existsSync(process.env.BASALT_CLOUDFLARED)) return process.env.BASALT_CLOUDFLARED;
-    if (fs.existsSync(binPath())) return binPath();
-    const name = process.platform === "win32" ? "cloudflared.exe" : "cloudflared";
-    for (const dir of String(process.env.PATH || "").split(p.delimiter)) { if (dir && fs.existsSync(p.join(dir, name))) return p.join(dir, name); }
+  // ---------------------------------------------------------------- the tunnel: the system's own ssh to localhost.run
+  function findSsh() {
+    const fs = require("fs"), p = require("path"), win = process.platform === "win32", name = win ? "ssh.exe" : "ssh";
+    const dirs = (win ? [p.join(process.env.SystemRoot || "C:\\Windows", "System32", "OpenSSH")] : ["/usr/bin"]).concat(String(process.env.PATH || "").split(p.delimiter));
+    for (const d of dirs) if (d && fs.existsSync(p.join(d, name))) return p.join(d, name);
     return null;
   }
-  function fetchFile(url, to, left = 6) {
+  const knownHosts = () => { const p = require("path"), base = process.env.APPDATA || p.join(require("os").homedir(), ".config"); const dir = p.join(base, "Basalt"); require("fs").mkdirSync(dir, { recursive: true }); return p.join(dir, "tunnel_known_hosts"); };
+  async function agreed() {
+    try { if (localStorage.getItem("board-web-agreed") === "1") return true; } catch (e) { /* private */ }
+    const ok = await window.__bsConfirm("Чтобы доска открывалась по ссылке из интернета, она передаётся через бесплатный сторонний сервис localhost.run (по SSH с вашего компьютера). Сервис технически видит то, что видит зритель. Ваши SSH-ключи ему не передаются. Создавать ссылку?", { title: "Ссылка на доску", ok: "Создать ссылку" });
+    if (ok) try { localStorage.setItem("board-web-agreed", "1"); } catch (e) { /* private */ }
+    return ok;
+  }
+  // resolves with the first address; if the service later gives a new one, onAddress hears about it
+  function openTunnel(bin, port, onAddress) {
     return new Promise((resolve, reject) => {
-      const https = require("https"), fs = require("fs");
-      if (!/^https:\/\/([a-z0-9-]+\.)*(github\.com|githubusercontent\.com)\//i.test(url)) { reject(new Error("unexpected download address")); return; }
-      https.get(url, { headers: { "User-Agent": "Basalt" } }, (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && left) { res.resume(); fetchFile(new URL(res.headers.location, url).href, to, left - 1).then(resolve, reject); return; }
-        if (res.statusCode !== 200) { res.resume(); reject(new Error("HTTP " + res.statusCode)); return; }
-        const out = fs.createWriteStream(to); res.pipe(out); out.on("finish", () => out.close(resolve)); out.on("error", reject); res.on("error", reject);
-      }).on("error", reject);
-    });
-  }
-  // the downloaded program must carry Cloudflare's own signature, otherwise it is deleted and never run
-  function signedByCloudflare(file) {
-    return new Promise((resolve) => {
-      require("child_process").execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$s = Get-AuthenticodeSignature -LiteralPath $env:BS_FILE; \"$($s.Status)|$($s.SignerCertificate.Subject)\""], { env: Object.assign({}, process.env, { BS_FILE: file }), windowsHide: true, timeout: 60000 }, (err, out) => resolve(!err && /^Valid\|.*O="?Cloudflare, Inc\.?/i.test(String(out).trim())));
-    });
-  }
-  async function ensureBinary() {
-    const found = findBinary(); if (found) return found;
-    if (process.platform !== "win32") throw new Error("Установите cloudflared, чтобы создать ссылку");
-    const ok = await window.__bsConfirm("Чтобы ссылка открывалась через интернет, нужна программа cloudflared от Cloudflare (около 50 МБ). Скачать её с официального GitHub Cloudflare? Это нужно один раз.", { title: "Ссылка на доску", ok: "Скачать" });
-    if (!ok) return null;
-    const fs = require("fs"), p = require("path"), to = binPath(), part = to + ".download";
-    fs.mkdirSync(p.dirname(to), { recursive: true }); notice("Скачиваю cloudflared…", 8000);
-    await fetchFile(DOWNLOAD, part);
-    const check = part + ".exe"; fs.renameSync(part, check);
-    if (!(await signedByCloudflare(check))) { fs.unlinkSync(check); throw new Error("Подпись скачанного файла не принадлежит Cloudflare: файл удалён"); }
-    fs.renameSync(check, to); return to;
-  }
-  function openTunnel(bin, port) {
-    return new Promise((resolve, reject) => {
-      const child = require("child_process").spawn(bin, ["tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://127.0.0.1:" + port], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-      let done = false, log = "";
-      const timer = setTimeout(() => { if (!done) { done = true; child.kill(); reject(new Error("Cloudflare не выдал адрес за 40 секунд")); } }, 40000);
-      const read = (b) => { log = (log + b).slice(-4000); const m = /https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/i.exec(log); if (m && !done) { done = true; clearTimeout(timer); resolve({ child, host: m[0] }); } };
-      child.stdout.on("data", read); child.stderr.on("data", read);
+      const args = ["-F", process.platform === "win32" ? "NUL" : "/dev/null", "-T", "-o", "PubkeyAuthentication=no", "-o", "PasswordAuthentication=no", "-o", "IdentityAgent=none", "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=\"" + knownHosts() + "\"", "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3", "-o", "ExitOnForwardFailure=yes", "-R", "80:127.0.0.1:" + port, "nokey@localhost.run", "--", "--output", "json"];
+      const child = require("child_process").spawn(bin, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      let done = false, rest = "", errors = "", host = "";
+      const timer = setTimeout(() => { if (!done) { done = true; child.kill(); reject(new Error("сервис не выдал адрес за 40 секунд")); } }, 40000);
+      child.stdout.on("data", (b) => {
+        rest += b; const lines = rest.split("\n"); rest = lines.pop();
+        for (const line of lines) {
+          if (line[0] !== "{") continue; let j; try { j = JSON.parse(line); } catch (e) { continue; }
+          const h = j.data && j.data.address; if (!h || !/tunnel/.test(j.type || "") || !/^[a-z0-9.-]+\.(lhr\.life|lhr\.rocks|localhost\.run)$/i.test(h) || h === host) continue;
+          host = h; if (!done) { done = true; clearTimeout(timer); resolve({ child, host: "https://" + h }); } else if (onAddress) onAddress("https://" + h);
+        }
+      });
+      child.stderr.on("data", (b) => { errors = (errors + b).slice(-600); });
       child.on("error", (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } });
-      child.on("exit", () => { if (!done) { done = true; clearTimeout(timer); reject(new Error("cloudflared завершился: " + log.slice(-200))); } else if (current && current.child === child) { stop(); notice("Ссылка на доску закрылась: туннель остановился", 8000); } });
+      child.on("exit", () => { if (!done) { done = true; clearTimeout(timer); reject(new Error("ssh завершился: " + errors.trim().split("\n").pop())); } else if (current && current.child === child) { stop(); notice("Ссылка на доску закрылась: соединение прервалось. Нажмите «Поделиться ссылкой» ещё раз", 10000); } });
     });
   }
 
@@ -185,13 +168,14 @@ load()})();
       let v = viewOf(path);
       if (!v) { const f = app.vault.getAbstractFileByPath(path); if (!f) throw new Error("Доска не найдена"); await app.workspace.getLeaf("tab").openFile(f); for (let i = 0; i < 40 && !(v = viewOf(path)); i++) await new Promise((r) => setTimeout(r, 150)); }
       if (!v) throw new Error("Откройте доску и попробуйте снова");
-      const bin = opts.local ? null : await ensureBinary(); if (!opts.local && !bin) return null;
+      const bin = opts.local ? null : findSsh(); if (!opts.local && !bin) throw new Error("не найден ssh: включите «Клиент OpenSSH» в дополнительных компонентах Windows");
+      if (!opts.local && !opts.agreed && !(await agreed())) return null;
       stop();
       const token = require("crypto").randomBytes(18).toString("base64url"), server = await serve(token), port = server.address().port;
       current = { path, server, port, token, child: null, url: "", snapshot: "" };
       snapshot();
       if (opts.local) { current.url = "http://127.0.0.1:" + port + "/" + token + "/"; }
-      else { notice("Создаю ссылку…", 6000); const t = await openTunnel(bin, port); if (!current || current.token !== token) { t.child.kill(); return null; } current.child = t.child; current.url = t.host + "/" + token + "/"; }
+      else { notice("Создаю ссылку…", 6000); const t = await openTunnel(bin, port, (host) => { if (!current || current.token !== token) return; current.url = host + "/" + token + "/"; notice("Сервис сменил адрес ссылки: отправьте новую (нажмите «доска по ссылке» внизу)", 12000); }); if (!current || current.token !== token) { t.child.kill(); return null; } current.child = t.child; current.url = t.host + "/" + token + "/"; }
       showStatus(); copyText(current.url); notice("Ссылка скопирована"); if (!opts.quiet) openDialog();
       return current.url;
     } catch (e) { stop(); console.error("[board-web]", e); notice("Не удалось создать ссылку: " + ((e && e.message) || e), 8000); return null; }

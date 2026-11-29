@@ -16,6 +16,9 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 
 ## [0.3.11]
 
+### Added
+- Share a board by link: a read-only page for phones and desktops, served from this computer through an SSH tunnel (localhost.run). Share button on the board, "Поделиться ссылкой" in the file menu; the link works while Basalt is open.
+
 ### Fixed
 - Board export no longer captures dialogs, notices, menus, bars or scrollbars into the picture.
 - "Copy path" in the file menu had no action: it is now two items, the full path on disk and the path inside the vault.
