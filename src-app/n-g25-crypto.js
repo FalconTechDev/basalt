@@ -417,8 +417,10 @@ export async function requestVaultAccess(vaultUid, password, salt, host, encrypt
 }
 
 export function parseCallbackUrl(url) {
-  if (typeof url !== "string" || !url.startsWith("obsidian://")) return null;
-  const rest = url.slice("obsidian://".length);
+  // obsidian:// is still read: such links may already stand in people's notes. New links are always basalt://
+  const prefix = typeof url === "string" ? ["basalt://", "obsidian://"].find((p) => url.startsWith(p)) : null;
+  if (!prefix) return null;
+  const rest = url.slice(prefix.length);
   // vault branch: obsidian://vault/<a>/<b>… (hash/query not parsed here)
   const pathPart = rest.split("#")[0].split("?")[0];
   const vm = /^vault\/([^/]+)(?:\/([\s\S]*))?$/.exec(pathPart);

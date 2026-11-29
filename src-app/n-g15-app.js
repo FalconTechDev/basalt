@@ -512,7 +512,7 @@ export function appGetVaultUrl(file) {
   const vaultName = encodeURIComponent(this.vault.getName());
   let path = file.path || "";
   path = path.replace(/\.md$/i, "");
-  return "obsidian://open?vault=" + vaultName + "&file=" + encodeURIComponent(path);
+  return "basalt://open?vault=" + vaultName + "&file=" + encodeURIComponent(path);
 }
 
 export function appCopyVaultUrl(file) {
