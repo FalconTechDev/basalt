@@ -74,7 +74,13 @@
       row(h, "Размер текста в заметках", "Базовый размер шрифта в заметках. По умолчанию 16 px.", slider(12, 26, 1, () => cfg("baseFontSize") || 16, (v) => { setCfg("baseFontSize", v); app.updateFontSize(); }, (v) => v + " px"));
       head(h, "Окна и меню");
       if (window.__bsGlass) row(h, "Прозрачные окна и меню", "Выключите, если прозрачность не нужна: окна, меню и панели станут сплошными.", toggle(() => window.__bsGlass.on(), (v) => window.__bsGlass.setOn(v)));
-      if (window.__bsGlass) row(h, "Вид прозрачности", "Стекло — с размытием того, что под окном. Матовое — сильное размытие. Чистая — без размытия.", select([["glass", "Стекло"], ["frost", "Матовое стекло"], ["clear", "Чистая прозрачность"]], () => window.__bsGlass.type(), (v) => window.__bsGlass.setType(v)));
+      if (window.__bsGlass) {
+        // three samples instead of a list of names: each shows what it does to the colours behind it
+        const box = document.createElement("div"); box.className = "bs-mats";
+        const tiles = [["glass", "Стекло", "Яркое, с бликом: цвета позади видны сквозь него"], ["frost", "Матовое", "Спокойное, с зерном: позади только мягкие пятна"], ["clear", "Чистое", "Тонкое и без эффектов: позади всё читается"]].map(([v, name, about]) => { const b = document.createElement("button"); b.className = "bs-mat"; b.dataset.kind = v; b.innerHTML = '<span class="bs-mat-view"><i></i><i></i><i></i><span class="bs-mat-pane"></span></span><b></b><small></small>'; b.querySelector("b").textContent = name; b.querySelector("small").textContent = about; b.addEventListener("click", () => { window.__bsGlass.setType(v); mark(); }); box.appendChild(b); return b; });
+        const mark = () => tiles.forEach((b) => { b.classList.toggle("is-on", b.dataset.kind === window.__bsGlass.type()); b.setAttribute("aria-pressed", String(b.dataset.kind === window.__bsGlass.type())); });
+        mark(); row(h, "Вид прозрачности", "Действует на все окна, меню и панели.", box).classList.add("is-stack");
+      }
       if (window.__bsGlass) row(h, "Прозрачность окон и меню", "0 % — обычные сплошные окна. Чем больше, тем лучше видно то, что под ними.", slider(0, 100, 5, () => Math.round(window.__bsGlass.level() * 100), (v) => window.__bsGlass.set(v / 100), (v) => (v ? v + " %" : "выключена")));
       head(h, "Шрифты");
       for (const [k, t] of [["interfaceFontFamily", "Шрифт интерфейса"], ["textFontFamily", "Шрифт текста"], ["monospaceFontFamily", "Моноширинный шрифт"]]) row(h, t, "Название шрифта, установленного в системе. Пусто: по умолчанию.", text(() => cfg(k), (v) => { setCfg(k, v); app.updateFontFamily(); }, "по умолчанию"));

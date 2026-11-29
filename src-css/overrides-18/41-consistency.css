@@ -26,10 +26,6 @@ button.mod-cta:disabled, button:disabled, .bsm-btn:disabled { opacity: .5; curso
 /* icon buttons of the board and of the other toolbars: same box, same hover, same focus ring */
 .osb-btn, .osb-sb, .osb-zb { border-radius: var(--bs-r-ctl); }
 .osb-btn:focus-visible, .osb-sb:focus-visible, .osb-zb:focus-visible, .osb-dt:focus-visible, .osb-x:focus-visible { outline: 2px solid color-mix(in srgb, var(--interactive-accent) 70%, transparent); outline-offset: 1px; }
-/* floating pieces that sit over cards and text stay nearly solid */
-.osb-feed, .osb-help, .osb-zoom, .bsd-tb, .bsd-pop, .bsg-panel, .bsg-tip, .bsg-legend, .bsv-tb, .bsv-info, .bsh-load {
-	background-color: color-mix(in srgb, var(--background-primary) calc(max(var(--bs-win-a, .78), .9) * 100%), transparent) !important;
-}
 /* status colours come from the tokens above */
 .bsh-chip.is-searching .bsh-dot { background: var(--bs-warn); } .bsh-chip.is-live .bsh-dot { background: var(--bs-ok); }
 .osb-dt { width: var(--bs-h); height: var(--bs-h); border-radius: var(--bs-r-ctl); }
