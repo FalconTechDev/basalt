@@ -455,7 +455,75 @@
     });
   }
 
-  const api = { smart: (n, e, o) => spaced(o && o.space, () => smart(n, e, o)), frame: (g, m, e, k) => spaced(k, () => frame(g, m, e)), pack, shape, route, pathD, stamp, PAD, HEAD };
+  // ---------------------------------------------------------------- combed links: many arrows of one card leave it as a few
+  // trunks and part on the way. Pure geometry, worked out whenever the links are drawn, so it follows the cards.
+  const OPPOSITE = { r: "l", l: "r", t: "b", b: "t" };
+  const mid2 = (n) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
+  const sideTo = (from, to) => { const dx = to.x - from.x, dy = to.y - from.y; return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "r" : "l") : (dy > 0 ? "b" : "t"); };
+  const onSide = (n, side, f) => { const q = portOf(n, side, f); return { x: q[0], y: q[1] }; };
+  // cuts the ring of directions into runs: cards of one run lie close in direction, and the runs are of comparable size
+  function split(around, want) {
+    const n = around.length; if (want <= 1) return [around.map((q) => q.t)]; if (want >= n) return around.map((q) => [q.t]);
+    const gaps = around.map((q, i) => ({ i, g: (i === n - 1 ? around[0].a + Math.PI * 2 : around[i + 1].a) - q.a })).sort((a, b) => b.g - a.g || a.i - b.i);
+    // very many arrows: cut at the widest empty angles, which is quick and good enough there
+    if (n > 40) { const cuts = new Set(gaps.slice(0, want).map((q) => q.i)), from = (gaps[0].i + 1) % n, res = [[]]; for (let k = 0; k < n; k++) { const i = (from + k) % n; res[res.length - 1].push(around[i].t); if (cuts.has(i) && k < n - 1) res.push([]); } return res; }
+    const share = n / want; let best = null;
+    // the ring is opened at one of its widest gaps in turn, and the best split of that line is found exactly
+    for (const open of gaps.slice(0, Math.min(8, n))) {
+      const from = (open.i + 1) % n, line = [], ang = []; let last = -Infinity;
+      for (let k = 0; k < n; k++) { const q = around[(from + k) % n]; let a = q.a; while (a < last) a += Math.PI * 2; last = a; line.push(q.t); ang.push(a); }
+      const S = [0], Q = [0]; for (const a of ang) { S.push(S[S.length - 1] + a); Q.push(Q[Q.length - 1] + a * a); }
+      const cost = (i, j) => { const m = j - i, sum = S[j] - S[i]; return Q[j] - Q[i] - (sum * sum) / m + 0.35 * ((m - share) / share) ** 2; };
+      const T = [[0].concat(Array(n).fill(Infinity))], from2 = [];
+      for (let k = 1; k <= want; k++) { T[k] = Array(n + 1).fill(Infinity); from2[k] = []; for (let j = k; j <= n; j++) for (let i = k - 1; i < j; i++) { const c = T[k - 1][i] + cost(i, j); if (c < T[k][j]) { T[k][j] = c; from2[k][j] = i; } } }
+      if (!best || T[want][n] < best.c - 1e-9) { const res = []; for (let k = want, j = n; k > 0; k--) { const i = from2[k][j]; res.unshift(line.slice(i, j)); j = i; } best = { c: T[want][n], res }; }
+    }
+    return best.res;
+  }
+  // targets: [{id, x, y, w, h}]; count: 0 = as many trunks as there are directions (at most three); elbow: right angles.
+  // Returns Map id -> {d, p, q, c1, c2, mid, junction, trunk, lead, size}
+  function comb(src, targets, count, elbow) {
+    const res = new Map(); if (targets.length < 2) return res;
+    const C = mid2(src);
+    // by direction round the card, measured in the card's own proportions
+    const around = targets.map((t) => { const m = mid2(t); return { t, a: Math.atan2((m.y - C.y) / Math.max(1, src.h), (m.x - C.x) / Math.max(1, src.w)) }; }).sort((a, b) => a.a - b.a || (a.t.id < b.t.id ? -1 : 1));
+    const sides = new Set(targets.map((t) => sideTo(C, mid2(t)))), want = Math.max(1, Math.min(targets.length, count || Math.min(3, sides.size)));
+    // "by direction" is taken literally: one trunk for each side the cards stand on
+    const groups = !count && sides.size <= 3 ? SIDES.map((side) => around.filter((q) => sideTo(C, mid2(q.t)) === side).map((q) => q.t)) : split(around, want);
+    const made = groups.filter((g) => g.length).map((list) => { const c = { x: list.reduce((a, t) => a + mid2(t).x, 0) / list.length, y: list.reduce((a, t) => a + mid2(t).y, 0) / list.length }; return { list, c, side: sideTo(C, c) }; });
+    for (const side of SIDES) {
+      const here = made.filter((g) => g.side === side); here.sort((a, b) => (side === "t" || side === "b" ? a.c.x - b.c.x : a.c.y - b.c.y));
+      here.forEach((g, i) => { g.f = (i + 1) / (here.length + 1); });
+    }
+    for (const g of made) {
+      const v = VEC[g.side], flat = v[0] !== 0, P = onSide(src, g.side, g.f);
+      // how far each card lies ahead of the side the trunk leaves from
+      const ahead = (t) => (g.side === "r" ? t.x - P.x : g.side === "l" ? P.x - (t.x + t.w) : g.side === "b" ? t.y - P.y : P.y - (t.y + t.h));
+      const front = g.list.map(ahead).filter((d) => d > 24), reach = front.length ? Math.max(28, Math.min(170, Math.min(...front) * (g.list.length > 1 ? 0.45 : 0.3))) : 36;
+      const J = { x: P.x + v[0] * reach, y: P.y + v[1] * reach };
+      g.list.forEach((t, i) => {
+        const entry = ahead(t) > 24 ? OPPOSITE[g.side] : sideTo(mid2(t), J), Q = onSide(t, entry, 0.5), n = VEC[entry];
+        let d, c1, c2, mid;
+        if (elbow) {
+          const corner = entry === OPPOSITE[g.side] ? [flat ? [J.x, Q.y] : [Q.x, J.y]] : n[0] === 0 ? (flat ? [[Q.x, J.y]] : [[J.x, J.y + (Q.y - J.y) / 2], [Q.x, J.y + (Q.y - J.y) / 2]]) : (flat ? [[J.x + (Q.x - J.x) / 2, J.y], [J.x + (Q.x - J.x) / 2, Q.y]] : [[J.x, Q.y]]);
+          const pts = tidyPath([[P.x, P.y], [J.x, J.y]].concat(corner, [[Q.x, Q.y]]).map((q) => [Math.round(q[0]), Math.round(q[1])])), path = pathD(pts, 12);
+          d = path.d; mid = path.mid; c1 = pts[1]; c2 = pts[pts.length - 2];
+        } else {
+          const h = Math.max(24, Math.min(220, Math.hypot(Q.x - J.x, Q.y - J.y) * 0.5));
+          const room = (axis) => Math.max(18, Math.min(h, Math.abs((Q.x - J.x) * axis[0] + (Q.y - J.y) * axis[1]) * 0.9)), h1 = room(v), h2 = room(n);
+          c1 = [J.x + v[0] * h1, J.y + v[1] * h1]; c2 = [Q.x + n[0] * h2, Q.y + n[1] * h2];
+          d = "M" + P.x + " " + P.y + " L" + J.x + " " + J.y + " C" + c1[0] + " " + c1[1] + " " + c2[0] + " " + c2[1] + " " + Q.x + " " + Q.y;
+          mid = { x: (J.x + 3 * c1[0] + 3 * c2[0] + Q.x) / 8, y: (J.y + 3 * c1[1] + 3 * c2[1] + Q.y) / 8 };
+        }
+        res.set(t.id, { d, p: P, q: Q, c1, c2, mid, junction: J, trunk: "M" + P.x + " " + P.y + " L" + J.x + " " + J.y, lead: i === 0 && g.list.length > 1, size: g.list.length });
+      });
+    }
+    return res;
+  }
+  // a card's setting: "" none, "auto" or "1".."4", with "e" added for right angles
+  const combOpts = (v) => { const m = /^(auto|[1-4])(e?)$/.exec(String(v || "")); return m ? { count: m[1] === "auto" ? 0 : +m[1], elbow: !!m[2] } : null; };
+
+  const api = { comb, combOpts, smart: (n, e, o) => spaced(o && o.space, () => smart(n, e, o)), frame: (g, m, e, k) => spaced(k, () => frame(g, m, e)), pack, shape, route, pathD, stamp, PAD, HEAD };
   if (typeof window !== "undefined") window.__bsLayout = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

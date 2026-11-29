@@ -217,6 +217,8 @@
     // ---- more: folding and the older ways
     const more = section("Ещё");
     const act = (text, fn) => { const b = more.createEl("button", { cls: "osb-lp-wide", text }); b.onclick = () => fn(b); };
+    act("Причесать стрелки в пучки", () => { close(true); view.combAll(true); });
+    act("Расплести все пучки", () => { close(true); view.combAll(false); });
     act("Свернуть все ветки и рамки", () => { close(true); view.foldEverything(true); });
     act("Развернуть всё", () => { close(true); view.foldEverything(false); });
     if (!frameList.length) act("Раскладка по типам карточек…", (b) => { const mn = new api.Menu(), ids = o.scope === "pick" && o.picked.size > 1 ? Array.from(o.picked) : null; const it = (t, ic, fn) => mn.addItem((i) => i.setTitle(t).setIcon(ic).onClick(fn)); it("По типам карточек", "lucide-tags", () => { close(true); view.layoutTyped({ dir: "lr", levels: view.typesList().map((q) => [q.n]), gap: "normal", order: "links" }, ids); }); for (const pr of view.presetsList()) it(pr.name, "lucide-layout-template", () => { close(true); view.layoutTyped(pr, ids); }); it("Свои пресеты…", "lucide-sliders-horizontal", () => view.presetsDialog()); const r = b.getBoundingClientRect(); mn.showAtPosition({ x: r.left, y: r.bottom }); });

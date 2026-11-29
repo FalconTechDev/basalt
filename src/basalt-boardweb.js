@@ -32,12 +32,12 @@
   function dataOf(view) {
     const nodes = [];
     view.yn.forEach((m, id) => {
-      nodes.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("group") ? m.get("h") : view.effH(m), frame: m.get("frame") || "", fold: !!m.get("group") && view.foldedM(m), br: !m.get("group") && view.brFolded(m), color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", img: /^data:image\//.test(m.get("img") || "") ? asset(m.get("img")) : "", kind: m.get("kind") || "", group: !!m.get("group") });
+      nodes.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("group") ? m.get("h") : view.effH(m), frame: m.get("frame") || "", fold: !!m.get("group") && view.foldedM(m), br: !m.get("group") && view.brFolded(m), comb: m.get("comb") || "", color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", img: /^data:image\//.test(m.get("img") || "") ? asset(m.get("img")) : "", kind: m.get("kind") || "", group: !!m.get("group") });
     });
     const links = []; view.ye.forEach((m) => links.push({ a: m.get("a"), b: m.get("b"), label: m.get("label") || "", sa: m.get("sa") || "", sb: m.get("sb") || "", sh: m.get("sh") || "", ls: m.get("ls") || "", ad: m.get("ad") || "", ec: m.get("ec") || "", rt: m.get("rt") || null, rk: m.get("rk") || "" }));
     // the board's own link layout, so the page draws them the way the app does
     const laid = view.embedEdges({ nodes, edges: links });
-    const edges = laid.map((e) => { const i = Number(e.id.slice(1)), src = links[i] || {}; return { a: src.a, b: src.b, d: e.d, pq: e.pq, st: e.st, et: e.et, label: e.label, dash: e.dash, end: e.toEnd !== "none", start: e.fromEnd === "arrow", color: /^#[0-9a-f]{3,8}$/i.test(src.ec || "") ? src.ec : "" }; });
+    const edges = laid.map((e) => { const i = Number(e.id.slice(1)), src = links[i] || {}; return { a: src.a, b: src.b, d: e.d, pq: e.pq, st: e.st, et: e.et, trunk: e.trunk || null, label: e.label, dash: e.dash, end: e.toEnd !== "none", start: e.fromEnd === "arrow", color: /^#[0-9a-f]{3,8}$/i.test(src.ec || "") ? src.ec : "" }; });
     return { title: view.getDisplayText(), nodes, edges, ink: inkOf(view) };
   }
   function snapshot(b) {
@@ -111,6 +111,7 @@ return Object.assign({},e,{d:"M"+p+" C"+c1+" "+c2+" "+q,pq:[p[0],p[1],q[0],q[1]]
 const seenLinks=new Set();
 for(const raw of d.edges){const e=edge(raw);if(!e)continue;if(e!==raw){const key=(inFrame(raw.a)||raw.a)+">"+(inFrame(raw.b)||raw.b);if(seenLinks.has(key))continue;seenLinks.add(key)}const c=color(e.color,"#8f8072"),p=document.createElementNS(NS,"path");p.setAttribute("d",e.d);p.setAttribute("fill","none");p.setAttribute("stroke",c);p.setAttribute("stroke-width","2");if(e.dash==="dash")p.setAttribute("stroke-dasharray","9 6");if(e.dash==="dot")p.setAttribute("stroke-dasharray","2 7");svg.appendChild(p);
 const head=(tx,ty,fx,fy)=>{const a=Math.atan2(ty-fy,tx-fx),h=document.createElementNS(NS,"path");h.setAttribute("d","M"+tx+" "+ty+"L"+(tx-12*Math.cos(a-.45))+" "+(ty-12*Math.sin(a-.45))+"L"+(tx-12*Math.cos(a+.45))+" "+(ty-12*Math.sin(a+.45))+"Z");h.setAttribute("fill",c);svg.appendChild(h)};
+if(e.trunk){const t=document.createElementNS(NS,"path");t.setAttribute("d",e.trunk.d);t.setAttribute("fill","none");t.setAttribute("stroke",c);t.setAttribute("stroke-width",Math.min(6,2.4+e.trunk.size*.5));t.setAttribute("stroke-linecap","round");const k=document.createElementNS(NS,"circle");k.setAttribute("cx",e.trunk.x);k.setAttribute("cy",e.trunk.y);k.setAttribute("r",Math.min(6,3+e.trunk.size*.4));k.setAttribute("fill",c);svg.append(t,k)}
 if(e.end)head(e.pq[2],e.pq[3],e.et[0],e.et[1]);if(e.start)head(e.pq[0],e.pq[1],e.st[0],e.st[1]);
 if(e.label){const t=document.createElementNS(NS,"text");t.setAttribute("x",(e.pq[0]+e.pq[2])/2);t.setAttribute("y",(e.pq[1]+e.pq[3])/2-6);t.setAttribute("text-anchor","middle");t.setAttribute("fill","#a79a8d");t.setAttribute("font-size","13");t.textContent=e.label;svg.appendChild(t)}}
 const cards=d.nodes.filter((n)=>!n.group&&!hid(n.id)).map((n)=>[n,add(n)]);

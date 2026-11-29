@@ -24818,6 +24818,48 @@ button.mod-cta:disabled,button:disabled,.bsm-btn:disabled{
     min-width:0;
     white-space:nowrap
 }
+.osb-card.is-group:not(.is-fold) > .osb-gfold{
+    right:36px;
+    top:5px
+}
+.osb-card.is-group.is-locked:not(.is-fold) > .osb-gfold{
+    right:56px
+}
+.osb-root.is-ro .osb-card.is-group:not(.is-fold) > .osb-gfold{
+    right:8px
+}
+.osb-card.is-group:not(.is-fold) > .osb-gfold:hover{
+    background:color-mix(in srgb,var(--interactive-accent) 22%,transparent);
+    color:var(--text-normal)
+}
+.osb-root .osb-trunk{
+    fill:none;
+    stroke:var(--ec,var(--text-faint));
+    stroke-linecap:round;
+    pointer-events:none
+}
+.osb-root .osb-knot{
+    fill:var(--ec,var(--text-faint));
+    stroke:var(--background-primary);
+    stroke-width:2;
+    pointer-events:none
+}
+.osb-root g.is-sel > .osb-trunk,.osb-root g.is-hot > .osb-trunk{
+    stroke:var(--interactive-accent)
+}
+.osb-root g.is-sel > .osb-knot,.osb-root g.is-hot > .osb-knot{
+    fill:var(--interactive-accent)
+}
+.osb-root g.is-willhide > .osb-trunk,.osb-root g.is-willhide > .osb-knot{
+    opacity:.4
+}
+.osb-sb.is-on{
+    color:var(--interactive-accent);
+    background:color-mix(in srgb,var(--interactive-accent) 18%,transparent)
+}
+.osb-card.is-group .osb-gfold{
+    pointer-events:auto
+}
 body{
     --mat-base:var(--background-primary);
     --mat-win:1;

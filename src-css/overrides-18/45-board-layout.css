@@ -128,3 +128,18 @@
 .osb-gfold-n { min-width: 26px; padding: 0 7px; border-radius: 10px; font-size: 12px; line-height: 20px; text-align: center; background: color-mix(in srgb, var(--text-normal) 12%, transparent); }
 .osb-card.is-group.is-fold.is-cut { overflow: visible; box-shadow: 0 5px 0 -3px var(--background-primary), 0 12px 0 -5px color-mix(in srgb, var(--card, var(--text-faint)) 62%, var(--background-primary)), 0 17px 0 -8px var(--background-primary), 0 24px 0 -11px color-mix(in srgb, var(--card, var(--text-faint)) 38%, var(--background-primary)), 0 30px 24px -14px rgba(0, 0, 0, .4); }
 .osb-card.is-group.is-fold .osb-gfold-n { min-width: 0; white-space: nowrap; }
+
+/* a frame's fold button stands to the left of the delete cross, never under it */
+.osb-card.is-group:not(.is-fold) > .osb-gfold { right: 36px; top: 5px; }
+.osb-card.is-group.is-locked:not(.is-fold) > .osb-gfold { right: 56px; }
+.osb-root.is-ro .osb-card.is-group:not(.is-fold) > .osb-gfold { right: 8px; }
+.osb-card.is-group:not(.is-fold) > .osb-gfold:hover { background: color-mix(in srgb, var(--interactive-accent) 22%, transparent); color: var(--text-normal); }
+/* combed arrows: the shared stretch is a trunk, with a knot where they part */
+.osb-root .osb-trunk { fill: none; stroke: var(--ec, var(--text-faint)); stroke-linecap: round; pointer-events: none; }
+.osb-root .osb-knot { fill: var(--ec, var(--text-faint)); stroke: var(--background-primary); stroke-width: 2; pointer-events: none; }
+.osb-root g.is-sel > .osb-trunk, .osb-root g.is-hot > .osb-trunk { stroke: var(--interactive-accent); }
+.osb-root g.is-sel > .osb-knot, .osb-root g.is-hot > .osb-knot { fill: var(--interactive-accent); }
+.osb-root g.is-willhide > .osb-trunk, .osb-root g.is-willhide > .osb-knot { opacity: .4; }
+.osb-sb.is-on { color: var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 18%, transparent); }
+/* a frame lets clicks through to the board; its fold button has to be one of the exceptions, or the mouse never reaches it */
+.osb-card.is-group .osb-gfold { pointer-events: auto; }
