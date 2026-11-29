@@ -27,7 +27,7 @@
     view.yn.forEach((m, id) => {
       nodes.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: view.effH(m), color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", img: /^data:image\//.test(m.get("img") || "") ? asset(m.get("img")) : "", kind: m.get("kind") || "", group: !!m.get("group") });
     });
-    const links = []; view.ye.forEach((m) => links.push({ a: m.get("a"), b: m.get("b"), label: m.get("label") || "", sa: m.get("sa") || "", sb: m.get("sb") || "", sh: m.get("sh") || "", ls: m.get("ls") || "", ad: m.get("ad") || "", ec: m.get("ec") || "" }));
+    const links = []; view.ye.forEach((m) => links.push({ a: m.get("a"), b: m.get("b"), label: m.get("label") || "", sa: m.get("sa") || "", sb: m.get("sb") || "", sh: m.get("sh") || "", ls: m.get("ls") || "", ad: m.get("ad") || "", ec: m.get("ec") || "", rt: m.get("rt") || null, rk: m.get("rk") || "" }));
     // the board's own link layout, so the page draws them the way the app does
     const laid = view.embedEdges({ nodes, edges: links });
     const edges = laid.map((e) => { const i = Number(e.id.slice(1)), src = links[i] || {}; return { d: e.d, pq: e.pq, st: e.st, et: e.et, label: e.label, dash: e.dash, end: e.toEnd !== "none", start: e.fromEnd === "arrow", color: /^#[0-9a-f]{3,8}$/i.test(src.ec || "") ? src.ec : "" }; });

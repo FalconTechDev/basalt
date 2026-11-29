@@ -7,7 +7,7 @@
 (() => {
   "use strict";
   const GAP = 28, COLGAP = 24, PAD = 24, HEAD = 64, BLOCKGAP = 48, BANDGAP = 48, LAYERGAP = 96;
-  const SCREEN = { w: 1700, h: 860 };
+  const SHAPES = { wide: { w: 1700, h: 860, rows: 3 }, square: { w: 1200, h: 1200, rows: 5 }, phone: { w: 390, h: 800, rows: 99 } };
 
   const cx = (n) => n.x + n.w / 2, cy = (n) => n.y + n.h / 2;
   const inside = (n, g) => cx(n) >= g.x && cx(n) <= g.x + g.w && cy(n) >= g.y && cy(n) <= g.y + g.h;
@@ -118,7 +118,8 @@
   }
 
   // nodes: {id,x,y,w,h,group,frame,locked}; edges: {a,b}. Returns {cards: Map id -> {x,y,w?,h?}, frames: Map id -> {x,y,w,h}}
-  function smart(nodes, edges) {
+  function smart(nodes, edges, opts) {
+    const mode = (opts && SHAPES[opts.mode] && opts.mode) || "wide", SCREEN = SHAPES[mode], phone = mode === "phone";
     const frames = nodes.filter((n) => n.group), cards = nodes.filter((n) => !n.group && !n.locked), out = { cards: new Map(), frames: new Map(), members: new Map() };
     if (!cards.length && !frames.length) return out;
     const member = new Map();
@@ -147,10 +148,17 @@
     const allHeights = ordered.filter((b) => b.list && b.list.length).map((b) => colHeight(b.list));
     const lowest = Math.max(120, ...cards.map((n) => n.h)), highest = Math.max(lowest, ...allHeights, lowest);
     let best = null;
-    for (let step = 0; step <= 40; step++) {
+    // on a phone every block is one column under the previous one: you only scroll down
+    if (phone) {
+      const built = ordered.map((b) => Object.assign({ src: b }, stackBlock(b.graph ? follow(reading(b.graph), edges) : b.list, 1e12, !!b.frame)));
+      const wide = Math.max(340 + PAD * 2, ...built.map((b) => b.w));
+      for (const b of built) { const dx = (wide - b.w) / 2; b.w = wide; b.put = b.put.map(([id, px, py]) => [id, px + dx, py]); }
+      const rs = built.map((b) => [b]); best = { score: 1, rs, m: measure(rs) };
+    }
+    for (let step = 0; !phone && step <= 40; step++) {
       const limit = lowest + ((highest - lowest) * step) / 40;
       const built = ordered.map((b) => Object.assign({ src: b }, b.graph ? layered(b.graph, edges) : stackBlock(b.list, limit, !!b.frame)));
-      for (let count = 1; count <= Math.min(3, built.length || 1); count++) {
+      for (let count = 1; count <= Math.min(SCREEN.rows, built.length || 1); count++) {
         const rs = rows(built, count), m = measure(rs), bandH = (head.length ? Math.max(...head.map((n) => n.h)) + BANDGAP : 0) + (foot.length ? Math.max(...foot.map((n) => n.h)) + BANDGAP : 0);
         const fit = Math.min(SCREEN.w / Math.max(1, m.w), SCREEN.h / Math.max(1, m.h + bandH));
         const waste = 1 - built.reduce((s, b) => s + b.w * b.h, 0) / Math.max(1, m.w * m.h);
@@ -159,9 +167,10 @@
       }
     }
     const origin = { x: Math.min(...nodes.map((n) => n.x)), y: Math.min(...nodes.map((n) => n.y)) };
-    const total = Math.max(best.m.w, ...[head, foot].map((band) => band.reduce((s, n) => s + Math.min(n.w, 420), 0) + BLOCKGAP * Math.max(0, band.length - 1)));
+    const total = phone ? best.m.w : Math.max(best.m.w, ...[head, foot].map((band) => band.reduce((s, n) => s + Math.min(n.w, 420), 0) + BLOCKGAP * Math.max(0, band.length - 1)));
     const placeBand = (band, y) => {
       if (!band.length) return 0;
+      if (phone) { let at = 0; for (const n of reading(band)) { out.cards.set(n.id, { x: origin.x, y: origin.y + y + at, w: Math.round(total), h: n.h }); at += n.h + GAP; } return at - GAP + BANDGAP; }
       const list = reading(band), high = Math.max(...list.map((n) => n.h)), widest = list.slice().sort((a, b) => b.w - a.w)[0];
       const others = list.filter((n) => n !== widest).reduce((s, n) => s + n.w, 0), rest = total - others - BLOCKGAP * (list.length - 1);
       // a banner (clearly the widest) takes what the others leave; otherwise the cards keep their widths, centred
@@ -190,7 +199,152 @@
     return out;
   }
 
-  const api = { smart };
+  // the cards inside one frame, laid out in as many columns as they already stand in; the frame keeps its corner
+  function frame(box, members, edges) {
+    const list = follow(columnOrder(members), edges); if (!list.length) return null;
+    const columns = []; for (const n of members) if (!columns.some((x) => Math.abs(cx(n) - x) < n.w * 0.6)) columns.push(cx(n));
+    const k = Math.max(1, Math.min(columns.length, list.length)), total = colHeight(list), low = Math.max(...list.map((n) => n.h));
+    let limit = total;
+    for (let l = low; l <= total; l += 8) if (fold(list, l).length <= k) { limit = l; break; }
+    const b = stackBlock(list, limit, true), w = Math.max(b.w, 340 + PAD * 2), dx = (w - b.w) / 2;
+    return { frame: { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(w), h: Math.round(b.h) }, cards: new Map(b.put.map(([id, x, y]) => [id, { x: Math.round(box.x + x + dx), y: Math.round(box.y + y) }])) };
+  }
+
+  // ---------------------------------------------------------------- links: right angles through the gaps between cards
+  const OUT = 16, KEEP = 9, TURN = 46, CROWD = 0.55;
+  const SIDES = ["r", "l", "b", "t"], VEC = { r: [1, 0], l: [-1, 0], b: [0, 1], t: [0, -1] };
+  const portOf = (n, side, f) => (side === "r" ? [n.x + n.w, n.y + n.h * f] : side === "l" ? [n.x, n.y + n.h * f] : side === "b" ? [n.x + n.w * f, n.y + n.h] : [n.x + n.w * f, n.y]);
+  const stubOf = (pt, side) => [Math.round(pt[0] + VEC[side][0] * OUT), Math.round(pt[1] + VEC[side][1] * OUT)];
+  function lines(values) { const v = values.map(Math.round).sort((a, b) => a - b), res = []; for (const q of v) if (!res.length || q - res[res.length - 1] > 0) res.push(q); const mids = []; for (let i = 1; i < res.length; i++) if (res[i] - res[i - 1] > 18) mids.push(Math.round((res[i] + res[i - 1]) / 2)); return res.concat(mids).sort((a, b) => a - b); }
+  function grid(cards, extra) {
+    const xs = [], ys = [];
+    for (const n of cards) { xs.push(n.x - OUT, n.x + n.w + OUT, n.x + n.w / 2); ys.push(n.y - OUT, n.y + n.h + OUT, n.y + n.h / 2); }
+    for (const [x, y] of extra) { xs.push(x); ys.push(y); }
+    const X = lines(xs), Y = lines(ys);
+    X.unshift(X[0] - 40); X.push(X[X.length - 1] + 40); Y.unshift(Y[0] - 40); Y.push(Y[Y.length - 1] + 40);
+    const W = X.length, H = Y.length, hz = new Uint8Array(W * H), vt = new Uint8Array(W * H); // 1: the step to the right / downwards is closed
+    const low = (a, v) => { let l = 0, h = a.length; while (l < h) { const m = (l + h) >> 1; if (a[m] < v) l = m + 1; else h = m; } return l; };
+    for (const n of cards) {
+      const x1 = n.x - KEEP, x2 = n.x + n.w + KEEP, y1 = n.y - KEEP, y2 = n.y + n.h + KEEP;
+      for (let j = low(Y, y1 + 0.5); j < H && Y[j] < y2; j++) for (let i = Math.max(0, low(X, x1) - 1); i < W - 1 && X[i] < x2; i++) if (X[i + 1] > x1) hz[j * W + i] = 1;
+      for (let i = low(X, x1 + 0.5); i < W && X[i] < x2; i++) for (let j = Math.max(0, low(Y, y1) - 1); j < H - 1 && Y[j] < y2; j++) if (Y[j + 1] > y1) vt[j * W + i] = 1;
+    }
+    const ix = new Map(X.map((v, i) => [v, i])), iy = new Map(Y.map((v, i) => [v, i]));
+    return { X, Y, W, H, hz, vt, ix, iy, usedH: new Uint8Array(W * H), usedV: new Uint8Array(W * H) };
+  }
+  // shortest way with few turns, from any of the starts to any of the goals; 0 right, 1 left, 2 down, 3 up
+  function find(g, starts, goals) {
+    const { X, Y, W, H } = g, N = W * H * 4, cost = new Float64Array(N).fill(Infinity), from = new Int32Array(N).fill(-1);
+    const goal = new Map(); for (const q of goals) goal.set((q.j * W + q.i) * 4 + (q.dir ^ 1), q);
+    const gx = goals.reduce((a, q) => a + X[q.i], 0) / goals.length, gy = goals.reduce((a, q) => a + Y[q.j], 0) / goals.length;
+    const spreadX = Math.max(...goals.map((q) => Math.abs(X[q.i] - gx))), spreadY = Math.max(...goals.map((q) => Math.abs(Y[q.j] - gy)));
+    const est = (i, j) => Math.max(0, Math.abs(X[i] - gx) - spreadX) + Math.max(0, Math.abs(Y[j] - gy) - spreadY);
+    const heap = [], push = (k, p) => { heap.push([p, k]); let i = heap.length - 1; while (i) { const u = (i - 1) >> 1; if (heap[u][0] <= heap[i][0]) break; [heap[u], heap[i]] = [heap[i], heap[u]]; i = u; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { let m = i; const a = 2 * i + 1, b = a + 1; if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (b < heap.length && heap[b][0] < heap[m][0]) m = b; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    const startOf = new Map();
+    for (const q of starts) { const k = (q.j * W + q.i) * 4 + q.dir; cost[k] = q.cost || 0; startOf.set(k, q); push(k, cost[k] + est(q.i, q.j)); }
+    let bestEnd = -1;
+    while (heap.length) {
+      const [prio, k] = pop(), cell = k >> 2, dir = k & 3, i = cell % W, j = (cell - i) / W;
+      if (prio > cost[k] + est(i, j) + 0.001) continue;
+      if (goal.has(k)) { bestEnd = k; break; }
+      for (let d = 0; d < 4; d++) {
+        if (d === (dir ^ 1)) continue;
+        let ni = i, nj = j, step, used, at;
+        if (d === 0) { if (i >= W - 1 || g.hz[cell]) continue; ni++; step = X[ni] - X[i]; at = cell; used = g.usedH; }
+        else if (d === 1) { if (i <= 0 || g.hz[cell - 1]) continue; ni--; step = X[i] - X[ni]; at = cell - 1; used = g.usedH; }
+        else if (d === 2) { if (j >= H - 1 || g.vt[cell]) continue; nj++; step = Y[nj] - Y[j]; at = cell; used = g.usedV; }
+        else { if (j <= 0 || g.vt[cell - W]) continue; nj--; step = Y[j] - Y[nj]; at = cell - W; used = g.usedV; }
+        const nk = (nj * W + ni) * 4 + d, c = cost[k] + step * (1 + CROWD * Math.min(3, used[at])) + (d === dir ? 0 : TURN);
+        if (c < cost[nk]) { cost[nk] = c; from[nk] = k; push(nk, c + est(ni, nj)); }
+      }
+    }
+    if (bestEnd < 0) return null;
+    const path = []; let k = bestEnd; while (k >= 0) { path.push(k); if (from[k] < 0) break; k = from[k]; }
+    path.reverse();
+    for (let q = 1; q < path.length; q++) { const a = path[q - 1] >> 2, b = path[q] >> 2, lo = Math.min(a, b); if (Math.abs(a - b) === 1) g.usedH[lo]++; else g.usedV[lo]++; }
+    return { points: path.map((q) => { const cell = q >> 2, i = cell % W; return [X[i], Y[(cell - i) / W]]; }), start: startOf.get(path[0]), end: goal.get(bestEnd) };
+  }
+  function tidyPath(pts) {
+    const res = [];
+    for (const q of pts) { const a = res[res.length - 2], b = res[res.length - 1]; if (b && b[0] === q[0] && b[1] === q[1]) continue; if (a && b && ((a[0] === b[0] && b[0] === q[0]) || (a[1] === b[1] && b[1] === q[1]))) res[res.length - 1] = q; else res.push(q); }
+    return res;
+  }
+  const cuts = (cards, a, b) => cards.some((n) => Math.max(a[0], b[0]) > n.x - 3 && Math.min(a[0], b[0]) < n.x + n.w + 3 && Math.max(a[1], b[1]) > n.y - 3 && Math.min(a[1], b[1]) < n.y + n.h + 3);
+  // lines that would lie on top of each other are moved a few points apart
+  function separate(paths, cards) {
+    const segs = [];
+    for (const p of paths) for (let i = 1; i < p.length - 2; i++) { const a = p[i], b = p[i + 1], vert = a[0] === b[0]; segs.push({ p, i, vert, at: vert ? a[0] : a[1], lo: Math.min(vert ? a[1] : a[0], vert ? b[1] : b[0]), hi: Math.max(vert ? a[1] : a[0], vert ? b[1] : b[0]) }); }
+    segs.sort((a, b) => a.vert - b.vert || a.at - b.at || a.lo - b.lo);
+    const done = new Set();
+    for (let i = 0; i < segs.length; i++) {
+      if (done.has(i)) continue; const group = [segs[i]]; done.add(i); let hi = segs[i].hi;
+      for (let j = i + 1; j < segs.length && segs[j].vert === segs[i].vert && segs[j].at - segs[i].at < 5; j++) if (!done.has(j) && segs[j].lo < hi - 6 && segs[j].hi > segs[i].lo + 6) { group.push(segs[j]); done.add(j); hi = Math.max(hi, segs[j].hi); }
+      if (group.length < 2) continue;
+      const mean = (q) => { const a = q.p[q.i - 1], b = q.p[q.i + 2], k = q.vert ? 0 : 1; return a[k] + b[k]; };
+      group.sort((a, b) => mean(a) - mean(b));
+      group.forEach((q, n) => { const shift = Math.round((n - (group.length - 1) / 2) * 7), k = q.vert ? 0 : 1, a = q.p[q.i].slice(), b = q.p[q.i + 1].slice(); a[k] += shift; b[k] += shift; if (!shift || cuts(cards, a, b)) return; q.p[q.i] = a; q.p[q.i + 1] = b; });
+    }
+  }
+  // cards: {id,x,y,w,h}; links: {id,a,b}. Returns Map id -> {points, sa, sb}; empty when the board is too big to route
+  function route(cards, links) {
+    const res = new Map(), by = new Map(cards.map((n) => [n.id, n]));
+    const todo = links.filter((e) => by.has(e.a) && by.has(e.b) && e.a !== e.b);
+    if (!todo.length || cards.length > 260 || todo.length > 220) return res;
+    const length = (e) => Math.abs(cx(by.get(e.a)) - cx(by.get(e.b))) + Math.abs(cy(by.get(e.a)) - cy(by.get(e.b)));
+    todo.sort((a, b) => length(a) - length(b));
+    // pass one: which sides each link wants
+    const first = grid(cards, []), sides = new Map();
+    const ends = (g, n, side, pt, penalty) => { const st = stubOf(pt, side), i = g.ix.get(st[0]), j = g.iy.get(st[1]); return i === undefined || j === undefined ? null : { i, j, dir: SIDES.indexOf(side), side, pt, cost: penalty || 0 }; };
+    for (const e of todo) {
+      const A = by.get(e.a), B = by.get(e.b);
+      const r = find(first, SIDES.map((sd) => ends(first, A, sd, portOf(A, sd, 0.5))).filter(Boolean), SIDES.map((sd) => ends(first, B, sd, portOf(B, sd, 0.5))).filter(Boolean));
+      if (r) sides.set(e.id, { a: r.start.side, b: r.end.side });
+    }
+    // pass two: several links on one side get their own places along it; two facing ends are lined up into one straight stroke
+    const groups = new Map();
+    for (const e of todo) { const sd = sides.get(e.id); if (!sd) continue; for (const [end, card, other] of [["a", e.a, e.b], ["b", e.b, e.a]]) { const key = card + "|" + sd[end]; if (!groups.has(key)) groups.set(key, []); groups.get(key).push({ e, end, other: by.get(other) }); } }
+    const place = new Map();
+    for (const [key, list] of groups) { const side = key.slice(key.lastIndexOf("|") + 1), flat = side === "t" || side === "b"; list.sort((u, v) => (flat ? cx(u.other) - cx(v.other) : cy(u.other) - cy(v.other))); list.forEach((q, i) => place.set(q.e.id + q.end, { f: (i + 1) / (list.length + 1), alone: list.length === 1 })); }
+    const ports = new Map();
+    for (const e of todo) {
+      const sd = sides.get(e.id); if (!sd) continue; const A = by.get(e.a), B = by.get(e.b), pa = place.get(e.id + "a"), pb = place.get(e.id + "b");
+      const p = portOf(A, sd.a, pa.f), q = portOf(B, sd.b, pb.f);
+      const facing = (sd.a === "r" && sd.b === "l") || (sd.a === "l" && sd.b === "r") ? 1 : (sd.a === "b" && sd.b === "t") || (sd.a === "t" && sd.b === "b") ? 0 : -1;
+      if (facing >= 0) {
+        const lo = facing ? Math.max(A.y, B.y) : Math.max(A.x, B.x), hi = facing ? Math.min(A.y + A.h, B.y + B.h) : Math.min(A.x + A.w, B.x + B.w);
+        if (hi - lo > 40) { const clamp = (v) => Math.max(lo + 16, Math.min(hi - 16, v)); if (pa.alone && pb.alone) p[facing] = q[facing] = (lo + hi) / 2; else if (pa.alone) p[facing] = clamp(q[facing]); else if (pb.alone) q[facing] = clamp(p[facing]); }
+      }
+      ports.set(e.id, { a: [Math.round(p[0]), Math.round(p[1])], b: [Math.round(q[0]), Math.round(q[1])], sa: sd.a, sb: sd.b });
+    }
+    const extra = []; for (const q of ports.values()) extra.push(stubOf(q.a, q.sa), stubOf(q.b, q.sb));
+    const second = grid(cards, extra);
+    for (const e of todo) {
+      const q = ports.get(e.id); if (!q) continue;
+      const r = find(second, [ends(second, by.get(e.a), q.sa, q.a)].filter(Boolean), [ends(second, by.get(e.b), q.sb, q.b)].filter(Boolean));
+      if (r) res.set(e.id, { points: tidyPath([q.a].concat(r.points, [q.b])), sa: q.sa, sb: q.sb });
+    }
+    separate(Array.from(res.values(), (v) => v.points), cards);
+    for (const v of res.values()) v.points = tidyPath(v.points).map((q) => [Math.round(q[0]), Math.round(q[1])]);
+    return res;
+  }
+  // an SVG path with rounded corners, and the middle of the longest stretch (for the label)
+  function pathD(pts, radius) {
+    let d = "M" + pts[0][0] + " " + pts[0][1];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], b = pts[i], c = pts[i + 1], r1 = Math.hypot(b[0] - a[0], b[1] - a[1]), r2 = Math.hypot(c[0] - b[0], c[1] - b[1]), r = Math.min(radius || 12, r1 / 2, r2 / 2);
+      if (r < 1) { d += " L" + b[0] + " " + b[1]; continue; }
+      d += " L" + (b[0] - ((b[0] - a[0]) / r1) * r) + " " + (b[1] - ((b[1] - a[1]) / r1) * r) + " Q" + b[0] + " " + b[1] + " " + (b[0] + ((c[0] - b[0]) / r2) * r) + " " + (b[1] + ((c[1] - b[1]) / r2) * r);
+    }
+    const z = pts[pts.length - 1]; d += " L" + z[0] + " " + z[1];
+    let best = 0, mid = { x: pts[0][0], y: pts[0][1] }, total = 0;
+    for (let i = 1; i < pts.length; i++) { const len = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); total += len; if (len > best) { best = len; mid = { x: (pts[i][0] + pts[i - 1][0]) / 2, y: (pts[i][1] + pts[i - 1][1]) / 2 }; } }
+    return { d, mid, length: total };
+  }
+  // a stored route stays good only while both cards are where it was laid for
+  const stamp = (a, b) => [a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h].map(Math.round).join(",");
+
+  const api = { smart, frame, route, pathD, stamp };
   if (typeof window !== "undefined") window.__bsLayout = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();
