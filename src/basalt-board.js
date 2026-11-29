@@ -553,18 +553,18 @@
         const Y = window.__bsY.Y; let d; try { d = this.readBoardDoc(JSON.stringify(meta)); } catch (e) { return; }
         this.doc.transact(() => {
           const idOf = new Map();
-          for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); m.set("x", n.x); m.set("y", n.y); m.set("w", n.w); m.set("h", n.h); m.set("color", n.color || ""); m.set("text", t); if (n.img) m.set("img", n.img); if (n.fold) m.set("fold", true); if (n.kind) m.set("kind", n.kind); if (n.group) m.set("group", true); if (n.frame) m.set("frame", n.frame); this.yn.set(String(n.id), m); idOf.set(n.id, String(n.id)); }
+          for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); m.set("x", n.x); m.set("y", n.y); m.set("w", n.w); m.set("h", n.h); m.set("color", n.color || ""); m.set("text", t); if (n.img) m.set("img", n.img); if (n.fold) m.set("fold", true); if (n.br) m.set("br", true); if (n.kind) m.set("kind", n.kind); if (n.group) m.set("group", true); if (n.frame) m.set("frame", n.frame); this.yn.set(String(n.id), m); idOf.set(n.id, String(n.id)); }
           for (const e of d.edges) if (idOf.has(e.a) && idOf.has(e.b)) { const m = new Y.Map(); m.set("a", idOf.get(e.a)); m.set("b", idOf.get(e.b)); m.set("label", e.label || ""); if (e.sa) m.set("sa", e.sa); if (e.sb) m.set("sb", e.sb); if (e.rt) { m.set("rt", e.rt); m.set("rk", e.rk); } this.ye.set(uid(), m); }
         });
       }
       readBoardDoc(text) {
         const Y = window.__bsY.Y, meta = JSON.parse(text), d = new Y.Doc(); if (meta.ydoc) Y.applyUpdate(d, unb64(meta.ydoc)); const nodes = d.getMap("nodes"), edges = d.getMap("edges"), list = [];
-        nodes.forEach((m, id) => list.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h"), color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", img: m.get("img") || "", fold: !!m.get("fold"), kind: m.get("kind") || "" }));
+        nodes.forEach((m, id) => list.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h"), color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", img: m.get("img") || "", fold: !!m.get("fold"), br: !!m.get("br"), kind: m.get("kind") || "" }));
         const es = []; edges.forEach((m) => es.push({ a: m.get("a"), b: m.get("b"), label: m.get("label") || "", sa: m.get("sa") || "", sb: m.get("sb") || "", sh: m.get("sh") || "", ls: m.get("ls") || "", ad: m.get("ad") || "", rt: m.get("rt") || null, rk: m.get("rk") || "" })); const ink = d.getArray("ink").toArray();
         // newer files keep the cards as plain JSON and have no ydoc at all
         if (!list.length && meta.nodes && typeof meta.nodes === "object") {
           const ents = Array.isArray(meta.nodes) ? meta.nodes.map((n) => [n.id, n]) : Object.entries(meta.nodes);
-          for (const [id, n] of ents) if (n && id != null) list.push({ id, x: +n.x || 0, y: +n.y || 0, w: +n.w || 260, h: +n.h || 110, color: n.color || "", text: String(n.text == null ? "" : n.text), img: n.img || "", fold: !!n.fold, kind: n.kind || "", group: !!n.group, frame: n.frame || "" });
+          for (const [id, n] of ents) if (n && id != null) list.push({ id, x: +n.x || 0, y: +n.y || 0, w: +n.w || 260, h: +n.h || 110, color: n.color || "", text: String(n.text == null ? "" : n.text), img: n.img || "", fold: !!n.fold, br: !!n.br, kind: n.kind || "", group: !!n.group, frame: n.frame || "" });
           const ee = Array.isArray(meta.edges) ? meta.edges.map((e) => [e && e.id, e]) : Object.entries(meta.edges || {});
           for (const [, e] of ee) if (e && e.a != null && e.b != null) es.push({ a: e.a, b: e.b, label: e.label || "", sa: e.sa || "", sb: e.sb || "", sh: e.sh || "", ls: e.ls || "", ad: e.ad || "", rt: Array.isArray(e.rt) ? e.rt : null, rk: e.rk || "" });
         }
@@ -575,7 +575,7 @@
         let x1 = 1e9, y1 = 1e9, x2 = -1e9; for (const n of pick) { x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y); x2 = Math.max(x2, n.x + n.w); }
         let ox, oy; if (at) { ox = at.x - x1; oy = at.y - y1; } else { const bb = this.bounds(Array.from(this.yn.keys())); ox = bb ? bb.x + bb.w + 120 - x1 : 0; oy = bb ? bb.y - y1 : 0; }
         const map = {}, added = []; this.doc.transact(() => {
-          for (const n of pick) { const id = uid(), m = new Y.Map(), t = new Y.Text(); map[n.id] = id; t.insert(0, n.text); m.set("x", Math.round(n.x + ox)); m.set("y", Math.round(n.y + oy)); m.set("w", n.w); m.set("h", n.h); m.set("color", n.color); m.set("by", me.name); if (n.img) m.set("img", n.img); if (n.fold) m.set("fold", true); if (n.kind) m.set("kind", n.kind); this.stampM(m); m.set("text", t); this.yn.set(id, m); added.push(id); }
+          for (const n of pick) { const id = uid(), m = new Y.Map(), t = new Y.Text(); map[n.id] = id; t.insert(0, n.text); m.set("x", Math.round(n.x + ox)); m.set("y", Math.round(n.y + oy)); m.set("w", n.w); m.set("h", n.h); m.set("color", n.color); m.set("by", me.name); if (n.img) m.set("img", n.img); if (n.fold) m.set("fold", true); if (n.br) m.set("br", true); if (n.kind) m.set("kind", n.kind); this.stampM(m); m.set("text", t); this.yn.set(id, m); added.push(id); }
           for (const e of data.edges) if (map[e.a] && map[e.b]) { const m = new Y.Map(); m.set("a", map[e.a]); m.set("b", map[e.b]); m.set("label", e.label); if (e.sa) m.set("sa", e.sa); if (e.sb) m.set("sb", e.sb); this.ye.set(uid(), m); }
           if (withInk && data.ink.length) { const a = this.inkArr(); if (a) for (const st of data.ink) { const c = JSON.parse(JSON.stringify(st)); c.id = uid(); const mv = (q) => [q[0] + ox, q[1] + oy]; if (c.pts) c.pts = c.pts.map(mv); if (c.a) c.a = mv(c.a); if (c.b) c.b = mv(c.b); a.push([c]); } }
         });
@@ -600,7 +600,7 @@
       }
       // ----- graph layouts
       layout(mode, ids) {
-        if (this.ro) return; if (mode === "auto" || Array.from(this.yn.values()).some((m) => m.get("group"))) { if (!ids || ids.length >= this.yn.size - 1) { this.previewLayout("wide"); return; } if (mode !== "auto" || Array.from(this.yn.values()).some((m) => m.get("group"))) { new api.Notice("На доске с рамками есть только умная раскладка: она их не ломает"); return; } } ids = (ids && ids.length ? ids : Array.from(this.yn.keys())).filter((i) => this.yn.get(i) && !this.yn.get(i).get("locked") && !this.yn.get(i).get("group")); if (ids.length < 2) return;
+        if (this.ro) return; if (mode === "auto" || Array.from(this.yn.values()).some((m) => m.get("group"))) { if (!ids || ids.length >= this.yn.size - 1) { this.previewLayout(); return; } if (mode !== "auto" || Array.from(this.yn.values()).some((m) => m.get("group"))) { new api.Notice("На доске с рамками есть только умная раскладка: она их не ломает"); return; } } ids = (ids && ids.length ? ids : Array.from(this.yn.keys())).filter((i) => this.yn.get(i) && !this.yn.get(i).get("locked") && !this.yn.get(i).get("group")); if (ids.length < 2) return;
         this.keepPos(ids); this.um && this.um.stopCapturing(); const set = new Set(ids), g = (i) => this.yn.get(i), W = (i) => g(i).get("w"), H = (i) => this.effH(g(i)), out = new Map(), und = new Map(), dir = new Map(); for (const i of ids) { und.set(i, new Set()); dir.set(i, new Set()); }
         for (const e of this.ye.values()) { const a = e.get("a"), b = e.get("b"); if (set.has(a) && set.has(b) && a !== b) { und.get(a).add(b); und.get(b).add(a); dir.get(a).add(b); } }
         const bb = this.bounds(ids), gapX = 90, gapY = 40; const seen = new Set(), comps = [];
@@ -852,7 +852,7 @@
       }
       // ---------- version history ----------
       histDir() { return ".basalt-history/" + this.path.replace(/[\\/]/g, "__") + "/"; }
-      snapData() { const nodes = []; this.yn.forEach((m, id) => nodes.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h"), color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", img: m.get("img") || "", fold: !!m.get("fold"), locked: !!m.get("locked") })); const edges = []; this.ye.forEach((m) => edges.push({ a: m.get("a"), b: m.get("b"), label: m.get("label") || "" })); return { v: 1, t: Date.now(), nodes, edges, ink: this._ink ? this._ink.toArray() : [] }; }
+      snapData() { const nodes = []; this.yn.forEach((m, id) => nodes.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h"), color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", img: m.get("img") || "", fold: !!m.get("fold"), br: !!m.get("br"), group: !!m.get("group"), frame: m.get("frame") || "", kind: m.get("kind") || "", locked: !!m.get("locked") })); const edges = []; this.ye.forEach((m) => edges.push({ a: m.get("a"), b: m.get("b"), label: m.get("label") || "" })); return { v: 1, t: Date.now(), nodes, edges, ink: this._ink ? this._ink.toArray() : [] }; }
       async snapshot(force) {
         if (!this.doc || !this.path || this.ro && !force) return false; const d = this.snapData(); if (!d.nodes.length && !d.ink.length) return false; const body = JSON.stringify({ nodes: d.nodes, edges: d.edges, ink: d.ink }); if (!force && body === this._lastSnap) return false; this._lastSnap = body.length > 4e6 ? body.length + ":" + d.nodes.length : body; this._lastSnapT = Date.now();
         try { const dir = this.histDir(), ad = app.vault.adapter; if (!(await ad.exists(".basalt-history"))) await ad.mkdir(".basalt-history"); if (!(await ad.exists(dir))) await ad.mkdir(dir); await ad.write(dir + d.t + ".json", '{"v":1,"t":' + d.t + "," + body.slice(1)); const ls = (await ad.list(dir)).files.sort(); for (const f of ls.slice(0, Math.max(0, ls.length - 40))) await ad.remove(f);
@@ -863,7 +863,7 @@
       restoreSnap(d) {
         if (this.ro) return; const Y = window.__bsY.Y; this.um && this.um.stopCapturing(); this.doc.transact(() => {
           for (const id of Array.from(this.yn.keys())) this.yn.delete(id); for (const id of Array.from(this.ye.keys())) this.ye.delete(id); const a = this.inkArr(); if (a && a.length) a.delete(0, a.length);
-          for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); m.set("x", n.x); m.set("y", n.y); m.set("w", n.w); m.set("h", n.h); m.set("color", n.color || ""); m.set("by", me.name); if (n.img) m.set("img", n.img); if (n.fold) m.set("fold", true); if (n.locked) m.set("locked", true); this.stampM(m); m.set("text", t); this.yn.set(n.id, m); }
+          for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); m.set("x", n.x); m.set("y", n.y); m.set("w", n.w); m.set("h", n.h); m.set("color", n.color || ""); m.set("by", me.name); if (n.img) m.set("img", n.img); if (n.fold) m.set("fold", true); for (const k of ["br", "group", "frame", "kind"]) if (n[k]) m.set(k, n[k]); if (n.locked) m.set("locked", true); this.stampM(m); m.set("text", t); this.yn.set(n.id, m); }
           for (const e of d.edges) { const m = new Y.Map(); m.set("a", e.a); m.set("b", e.b); m.set("label", e.label || ""); this.ye.set(uid(), m); } if (a && d.ink && d.ink.length) a.push(d.ink);
         }); this.um && this.um.stopCapturing(); this.select(new Set()); this.fit(); new api.Notice("Версия восстановлена. Ctrl+Z вернёт текущее состояние.");
       }
@@ -874,12 +874,12 @@
             ad.read(f).then((t) => { try { const d = JSON.parse(t); meta.setText(d.nodes.length + " карточек, " + d.edges.length + " связей"); } catch (e) { /* bad file */ } });
             const rs = r.createEl("button", { text: "Восстановить" }), cp = r.createEl("button", { text: "Копией" }); rs.style.cssText = cp.style.cssText = "height:26px;padding:0 10px;font-size:12px";
             rs.onclick = async (ev) => { ev.stopPropagation(); try { const d = JSON.parse(await ad.read(f)); await this.snapshot(true); this.restoreSnap(d); M.close(); } catch (e) { new api.Notice("Не удалось восстановить версию"); } };
-            cp.onclick = async (ev) => { ev.stopPropagation(); try { const d = JSON.parse(await ad.read(f)), Y = window.__bsY.Y, doc = new Y.Doc(), nn = doc.getMap("nodes"), ee = doc.getMap("edges"); doc.transact(() => { for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); for (const k of ["x", "y", "w", "h", "color", "img", "fold"]) if (n[k] != null && n[k] !== "") m.set(k, n[k]); m.set("text", t); nn.set(n.id, m); } for (const e of d.edges) { const m = new Y.Map(); m.set("a", e.a); m.set("b", e.b); m.set("label", e.label || ""); ee.set(uid(), m); } const a = doc.getArray("ink"); if (d.ink && d.ink.length) a.push(d.ink); doc.getMap("meta").set("id", uid() + uid()); }); const out = { v: 2, id: doc.getMap("meta").get("id"), room: null, nodes: {}, edges: ee.toJSON(), ydoc: b64(Y.encodeStateAsUpdate(doc)) }; const bdir = this.path.replace(/[^/]*$/, ""); let n = "", path; do { path = bdir + this.getDisplayText() + " (версия)" + n + "." + EXT; n = n ? n + 1 : 2; } while (app.vault.getAbstractFileByPath(path)); await app.vault.create(path, JSON.stringify(out)); new api.Notice("Создана доска: " + path); M.close(); } catch (e) { new api.Notice("Не удалось создать копию"); } }; } };
+            cp.onclick = async (ev) => { ev.stopPropagation(); try { const d = JSON.parse(await ad.read(f)), Y = window.__bsY.Y, doc = new Y.Doc(), nn = doc.getMap("nodes"), ee = doc.getMap("edges"); doc.transact(() => { for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); for (const k of ["x", "y", "w", "h", "color", "img", "fold", "br", "group", "frame"]) if (n[k] != null && n[k] !== "") m.set(k, n[k]); m.set("text", t); nn.set(n.id, m); } for (const e of d.edges) { const m = new Y.Map(); m.set("a", e.a); m.set("b", e.b); m.set("label", e.label || ""); ee.set(uid(), m); } const a = doc.getArray("ink"); if (d.ink && d.ink.length) a.push(d.ink); doc.getMap("meta").set("id", uid() + uid()); }); const out = { v: 2, id: doc.getMap("meta").get("id"), room: null, nodes: {}, edges: ee.toJSON(), ydoc: b64(Y.encodeStateAsUpdate(doc)) }; const bdir = this.path.replace(/[^/]*$/, ""); let n = "", path; do { path = bdir + this.getDisplayText() + " (версия)" + n + "." + EXT; n = n ? n + 1 : 2; } while (app.vault.getAbstractFileByPath(path)); await app.vault.create(path, JSON.stringify(out)); new api.Notice("Создана доска: " + path); M.close(); } catch (e) { new api.Notice("Не удалось создать копию"); } }; } };
         await draw(); const foot = c.createDiv({ cls: "modal-button-container" }); const now = foot.createEl("button", { text: "Сохранить версию сейчас", cls: "mod-cta" }); now.onclick = async () => { await this.snapshot(true); await draw(); }; foot.createEl("button", { text: "Закрыть" }).onclick = () => M.close(); M.open();
       }
       async saveSelAsBoard(ids) {
         const Y = window.__bsY.Y, d = new Y.Doc(), nn = d.getMap("nodes"), ee = d.getMap("edges"), set = new Set(ids), map = {}; d.transact(() => {
-          for (const id of ids) { const m = this.yn.get(id); if (!m) continue; const c = new Y.Map(), t = new Y.Text(); t.insert(0, m.get("text").toString()); for (const k of ["x", "y", "w", "h", "color", "by", "img", "fold"]) if (m.get(k) != null) c.set(k, m.get(k)); c.set("text", t); map[id] = id; nn.set(id, c); }
+          for (const id of ids) { const m = this.yn.get(id); if (!m) continue; const c = new Y.Map(), t = new Y.Text(); t.insert(0, m.get("text").toString()); for (const k of ["x", "y", "w", "h", "color", "by", "img", "fold", "br", "group", "frame"]) if (m.get(k) != null) c.set(k, m.get(k)); c.set("text", t); map[id] = id; nn.set(id, c); }
           for (const e of this.ye.values()) if (set.has(e.get("a")) && set.has(e.get("b"))) { const c = new Y.Map(); c.set("a", e.get("a")); c.set("b", e.get("b")); c.set("label", e.get("label") || ""); ee.set(uid(), c); } d.getMap("meta").set("id", uid() + uid()); });
         const out = { v: 2, id: d.getMap("meta").get("id"), room: null, nodes: {}, edges: ee.toJSON(), ydoc: b64(Y.encodeStateAsUpdate(d)) }; const dir = this.path.replace(/[^/]*$/, ""), base = (this.getDisplayText() || "Доска") + " (часть)"; let n = "", path; do { path = dir + base + n + "." + EXT; n = n ? n + 1 : 2; } while (app.vault.getAbstractFileByPath(path));
         try { await app.vault.create(path, JSON.stringify(out)); new api.Notice("Создана доска: " + path); } catch (e) { new api.Notice("Не удалось создать доску"); }
@@ -903,20 +903,9 @@
         mn.addSeparator(); it("Новый тип…", "lucide-plus", async () => { const n = await ask("Название типа"); if (!n) return; const l = this.typesList(); if (!l.find((q) => q.n === n)) { l.push({ n, c: PEER[l.length % PEER.length] }); this.saveTypes(l); } this.setKind(n); }); it("Без типа", "lucide-x", () => this.setKind("")); mn.showAtMouseEvent(e);
       }
       layoutMenu(e) {
-        const mn = new api.Menu(), it = (t, ic, fn) => mn.addItem((i) => i.setTitle(t).setIcon(ic).onClick(fn)), ids = this.sel.size > 1 ? Array.from(this.sel) : null;
-        const frames = Array.from(this.yn.values()).some((m) => m.get("group"));
-        it("Умная раскладка всей доски", "lucide-wand-sparkles", () => this.previewLayout());
-        if (ids) it("Расставить только выделенные", "lucide-layout-grid", () => this.arrangeSelected());
-        mn.addSeparator();
-        it("Проложить стрелки ровно", "lucide-spline", () => this.tidyArrows());
-        if (frames) { it("Свернуть все рамки", "lucide-chevrons-down-up", () => this.foldAll(true)); it("Развернуть все рамки", "lucide-chevrons-up-down", () => this.foldAll(false)); }
-        it("Подогнать высоту карточек под текст" + (ids ? " (выделенные)" : ""), "lucide-move-vertical", () => this.growCards(ids));
-        // these move cards one by one and know nothing about frames: offered only where there are none
-        if (!frames) {
-          const sc = ids ? " (выделенные)" : ""; mn.addSeparator(); it("Дерево слева направо" + sc, "lucide-git-fork", () => this.layout("lr", ids)); it("Дерево сверху вниз" + sc, "lucide-git-branch", () => this.layout("td", ids)); it("Радиально" + sc, "lucide-orbit", () => this.layout("radial", ids));
-          it("По типам карточек" + sc, "lucide-tags", () => this.layoutTyped({ dir: "lr", levels: this.typesList().map((q) => [q.n]), gap: "normal", order: "links" }, ids)); for (const pr of this.presetsList()) it(pr.name + sc, "lucide-layout-template", () => this.layoutTyped(pr, ids)); it("Свои пресеты раскладки…", "lucide-sliders-horizontal", () => this.presetsDialog());
-          it("По сетке" + sc, "lucide-grid-3x3", () => this.tidy("grid", ids)); it("Расставить блоками" + sc, "lucide-layout-grid", () => this.tidy("cells", ids));
-        }
+        if (!this.ro) { this.previewLayout(); return; }
+        const mn = new api.Menu(), it = (t, ic, fn) => mn.addItem((i) => i.setTitle(t).setIcon(ic).onClick(fn));
+        it("Свернуть все ветки и рамки", "lucide-chevrons-down-up", () => this.foldEverything(true)); it("Развернуть всё", "lucide-chevrons-up-down", () => this.foldEverything(false));
         mn.showAtMouseEvent(e);
       }
       // ---------- the smart layout (src/basalt-layout.js): frames kept whole, arrows through the gaps, a preview before anything moves ----------
@@ -929,13 +918,13 @@
       }
       layEdges() { return Array.from(this.ye.entries(), ([id, e]) => ({ id, a: e.get("a"), b: e.get("b") })); }
       // the height each card needs to show all of its text, measured with the board's own styles
-      async fitHeights(ids) {
+      async fitHeights(ids, widths) {
         const want = new Map(), host = this.world.createDiv({ cls: "osb-card" }); host.style.cssText = "position:absolute;left:-100000px;top:0;visibility:hidden;height:auto;min-height:0;display:block";
         const md = host.createDiv({ cls: "osb-md markdown-rendered" }); md.style.cssText = "position:static;height:auto;max-height:none;min-height:0;flex:none;overflow:visible;display:flow-root";
         try {
           let n = 0; for (const id of ids) {
             const m = this.yn.get(id); if (!m || m.get("group") || m.get("img") || m.get("fold") || m.get("locked")) continue; const txt = m.get("text") ? m.get("text").toString() : ""; if (!txt.trim()) continue;
-            host.style.width = m.get("w") + "px"; md.empty();
+            host.style.width = ((widths && widths.get(id)) || m.get("w")) + "px"; md.empty();
             try { const R = api.MarkdownRenderer; if (R && R.renderMarkdown) await R.renderMarkdown(txt.slice(0, 20000), md, this.path || "", this); else md.setText(txt); } catch (er) { md.setText(txt); }
             // offsetHeight is in the board's own units whatever the zoom; the card adds its head (22) and its border
             want.set(id, Math.max(72, Math.min(1400, Math.ceil(Math.max(md.offsetHeight, md.scrollHeight)) + 22 + 6)));
@@ -944,100 +933,27 @@
         } finally { host.remove(); }
         return want;
       }
-      // works out new places without touching the board
-      async layPlan(o) {
-        const L = window.__bsLayout, nodes = this.layNodes(), edges = this.layEdges();
-        if (o.heights) { const hs = await this.fitHeights(nodes.map((n) => n.id)); for (const n of nodes) if (hs.has(n.id)) n.h = hs.get(n.id); }
-        const r = L.smart(nodes, edges, { mode: o.mode });
-        const after = nodes.map((n) => Object.assign({}, n, n.group ? r.frames.get(n.id) : r.cards.get(n.id)));
-        const routes = o.arrows ? L.route(after.filter((n) => !n.group), edges) : new Map();
-        return { r, nodes, edges, after, routes };
-      }
       putRoute(id, v, by) { const e = this.ye.get(id); if (!e) return; const A = by.get(e.get("a")), B = by.get(e.get("b")); if (e.get("sa")) e.delete("sa"); if (e.get("sb")) e.delete("sb"); if (v && A && B) { e.set("sa", v.sa); e.set("sb", v.sb); e.set("sh", ""); e.set("rt", v.points); e.set("rk", window.__bsLayout.stamp(A, B)); } else { e.delete("rt"); e.delete("rk"); } }
+      // writes down a plan made by the layout panel: one step for undo, played as an animation
       applyPlan(plan) {
-        const r = plan.r, by = new Map(plan.after.map((n) => [n.id, n])), moved = plan.after.map((n) => n.id).filter((id) => r.cards.has(id) || r.frames.has(id));
-        if (!moved.length) return; this.keepPos(moved); this.um && this.um.stopCapturing();
+        if (this.ro) return; const by = new Map(plan.after.map((n) => [n.id, n]));
+        if (!plan.pos.size && !plan.colors.size && !plan.edges.size) return;
+        this.animate(); this.um && this.um.stopCapturing();
         this.doc.transact(() => {
-          for (const [id, q] of r.frames) { const m = this.yn.get(id); if (m) for (const k of ["x", "y", "w", "h"]) m.set(k, q[k]); }
-          for (const [id, q] of r.cards) { const m = this.yn.get(id), n = by.get(id); if (!m || !n) continue; m.set("x", q.x); m.set("y", q.y); m.set("w", n.w); if (!m.get("fold")) m.set("h", n.h); const f = r.members.get(id); if (f) m.set("frame", f); else if (m.get("frame")) m.delete("frame"); }
-          for (const id of this.ye.keys()) this.putRoute(id, plan.routes.get(id), by);
+          for (const [id, q] of plan.pos) { const m = this.yn.get(id); if (!m) continue; m.set("x", q.x); m.set("y", q.y); if (m.get("group") || plan.widths || m.get("w") !== q.w) m.set("w", q.w); if (m.get("group")) { if (!m.get("fold")) m.set("h", q.h); } else if (!m.get("fold")) m.set("h", q.h); }
+          for (const [id, f] of plan.members) { const m = this.yn.get(id); if (!m) continue; if (f) { if (m.get("frame") !== f) m.set("frame", f); } else if (m.get("frame")) m.delete("frame"); }
+          for (const [id, c] of plan.colors) { const m = this.yn.get(id); if (m && (m.get("color") || "") !== c) m.set("color", c); }
+          for (const [id, patch] of plan.edges) {
+            const e = this.ye.get(id); if (!e) continue;
+            for (const k of ["ls", "ad", "ec", "sh"]) if (k in patch && (e.get(k) || "") !== patch[k]) e.set(k, patch[k]);
+            if (plan.arrows === "route") this.putRoute(id, plan.routes.get(id), by); else if (plan.arrows !== "keep") { for (const k of ["sa", "sb", "rt", "rk"]) if (e.get(k) != null) e.delete(k); }
+          }
         });
-        this.um && this.um.stopCapturing(); this.syncEdges(); this.fit(); this.toastUndo("Карточки расставлены.");
+        const step = this.um && this.um.undoStack[this.um.undoStack.length - 1]; this.um && this.um.stopCapturing(); this.syncEdges(); this.fit(true);
+        const f = document.createDocumentFragment(); f.append("Раскладка применена. "); const b = document.createElement("button"); b.textContent = "Вернуть назад"; b.style.marginLeft = "8px"; f.append(b); const n = new api.Notice(f, 7000);
+        b.onclick = () => { n.hide(); if (!this.um || this.um.undoStack[this.um.undoStack.length - 1] !== step) { new api.Notice("После раскладки были другие изменения: отмените их по Ctrl+Z"); return; } this.animate(); this.undo(); this.syncEdges(); this.fit(true); };
       }
-      async smartLayout(o) {
-        if (this.ro || !window.__bsLayout) return; const plan = await this.layPlan(Object.assign({ mode: "wide", heights: true, arrows: true }, o)); this.applyPlan(plan);
-      }
-      // the preview: the new places are drawn over the dimmed board; nothing is changed until "Применить"
-      async previewLayout(mode) {
-        if (this.ro || !window.__bsLayout) return; if (this._pv) { this._pv.set({ mode }); return; }
-        if (this.yn.size < 2) { new api.Notice("Расставлять нечего"); return; }
-        const opts = { mode: mode || "wide", heights: true, arrows: true }, camKeep = Object.assign({}, this.cam), NS = "http://www.w3.org/2000/svg";
-        const svg = document.createElementNS(NS, "svg"); svg.setAttribute("class", "osb-pv"); this.world.appendChild(svg);
-        const bar = this.root.createDiv({ cls: "osb-pvbar" }); bar.addEventListener("pointerdown", (ev) => ev.stopPropagation()); bar.addEventListener("dblclick", (ev) => ev.stopPropagation()); bar.addEventListener("wheel", (ev) => ev.stopPropagation());
-        this.root.classList.add("is-previewing"); this.select(new Set());
-        const head = bar.createDiv({ cls: "osb-pvhead" }); api.setIcon(head.createSpan({ cls: "osb-pvicon" }), "lucide-layout-dashboard"); const ht = head.createDiv(); ht.createDiv({ cls: "osb-pvtitle", text: "Новая раскладка" }); ht.createDiv({ cls: "osb-pvsub", text: "Доска не изменится, пока не нажмёте «Применить»" });
-        const check = (key, label) => { const l = bar.createEl("label", { cls: "osb-pvck" }), c = l.createEl("input", { attr: { type: "checkbox" } }); c.checked = opts[key]; l.createSpan({ cls: "osb-pvsw" }); l.createSpan({ text: label }); c.onchange = () => st.set({ [key]: c.checked }); };
-        check("heights", "Высота по тексту"); check("arrows", "Ровные стрелки");
-        const info = bar.createSpan({ cls: "osb-pvinfo" });
-        const no = bar.createEl("button", { text: "Отмена" }), yes = bar.createEl("button", { text: "Применить", cls: "mod-cta" });
-        let plan = null, turn = 0;
-        const close = (restore) => { if (!this._pv) return; this._pv = null; svg.remove(); bar.remove(); this.root.classList.remove("is-previewing"); window.removeEventListener("keydown", onKey, true); if (restore) { this.cam = camKeep; this.applyCam(); } };
-        const onKey = (ev) => { if (!this.root.isConnected) { close(false); return; } if (app.workspace.activeLeaf && app.workspace.activeLeaf.view !== this) return; if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(true); } else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); yes.click(); } };
-        const mk = (tag, at, parent) => { const el = document.createElementNS(NS, tag); for (const k in at) el.setAttribute(k, at[k]); (parent || svg).appendChild(el); return el; };
-        const paint = () => {
-          svg.textContent = ""; const list = plan.after, by = new Map(list.map((n) => [n.id, n]));
-          for (const n of list.filter((q) => q.group)) { mk("rect", { x: n.x, y: n.y, width: n.w, height: n.h, rx: 8, class: "pv-frame" }); mk("text", { x: n.x + 16, y: n.y + 32, class: "pv-ft" }).textContent = String(n.title || "").replace(/^#+\s*/, "").slice(0, 60); }
-          for (const e of plan.edges) { const A = by.get(e.a), B = by.get(e.b); if (!A || !B) continue; const v = plan.routes.get(e.id); mk("path", { d: v ? window.__bsLayout.pathD(v.points, 12).d : "M" + (A.x + A.w / 2) + " " + (A.y + A.h / 2) + " L" + (B.x + B.w / 2) + " " + (B.y + B.h / 2), class: "pv-link" }); }
-          for (const n of list.filter((q) => !q.group)) { const m = this.yn.get(n.id), col = (m && m.get("color")) || "", hex = /^#[0-9a-f]{3,8}$/i.test(col) ? col : "#8a7766"; mk("rect", { x: n.x, y: n.y, width: n.w, height: n.h, rx: 6, class: "pv-card" }).style.cssText = "stroke:" + hex + ";fill:color-mix(in srgb," + hex + " 16%,var(--background-primary))"; mk("rect", { x: n.x, y: n.y, width: n.w, height: 18, rx: 4 }).style.fill = "color-mix(in srgb," + hex + " 45%,var(--background-primary))"; const title = String((m && m.get("text")) || "").split("\n").map((q) => q.replace(/^[#>\-*\s]+/, "").replace(/\*\*|`|\[\[|\]\]/g, "").trim()).find(Boolean) || ""; mk("text", { x: n.x + 12, y: n.y + 46, class: "pv-ct" }).textContent = title.length > n.w / 10 ? title.slice(0, Math.floor(n.w / 10)) + "…" : title; }
-          const x1 = Math.min(...list.map((n) => n.x)), y1 = Math.min(...list.map((n) => n.y)), x2 = Math.max(...list.map((n) => n.x + n.w)), y2 = Math.max(...list.map((n) => n.y + n.h)), W = this.root.clientWidth, H = this.root.clientHeight - 120;
-          let k = Math.min(1.2, (W - 80) / (x2 - x1 || 1), H / (y2 - y1 || 1)), cyy = (y1 + y2) / 2 + 30 / k;
-          if (opts.mode === "phone") { k = Math.max(k, Math.min(0.5, (W - 80) / (x2 - x1 || 1))); cyy = Math.min((y1 + y2) / 2, y1 + (H / 2) / k - 30 / k); }
-          this.cam = { x: (x1 + x2) / 2, y: cyy, k }; this.applyCam();
-          info.setText(opts.mode === "phone" ? "Колёсиком и перетаскиванием можно листать" : "");
-        };
-        const st = this._pv = { close, apply: () => { const ready = plan; close(false); if (ready) this.applyPlan(ready); }, set: async (patch) => { Object.assign(opts, patch); const mine = ++turn; yes.disabled = true; try { const next = await this.layPlan(opts); if (mine !== turn || !this._pv) return; plan = next; paint(); yes.disabled = false; } catch (er) { console.error("[board] preview", er); new api.Notice("Не удалось построить раскладку"); close(true); } } };
-        no.onclick = () => close(true); yes.onclick = () => st.apply();
-        window.addEventListener("keydown", onKey, true); this.register(() => close(false));
-        await st.set({});
-      }
-      // only the arrows, or only the heights
-      tidyArrows() {
-        if (this.ro || !window.__bsLayout) return; const nodes = this.layNodes().filter((n) => !n.group), routes = window.__bsLayout.route(nodes, this.layEdges()), by = new Map(nodes.map((n) => [n.id, n]));
-        if (!routes.size) { new api.Notice(this.ye.size ? "На такой большой доске стрелки не прокладываются" : "На доске нет связей"); return; }
-        this.um && this.um.stopCapturing(); this.doc.transact(() => { for (const id of this.ye.keys()) this.putRoute(id, routes.get(id), by); }); this.um && this.um.stopCapturing(); this.syncEdges(); new api.Notice("Стрелки проложены: " + routes.size);
-      }
-      async growCards(ids) {
-        if (this.ro) return; const list = ids && ids.length ? ids : Array.from(this.yn.keys()), want = await this.fitHeights(list); let n = 0; this.um && this.um.stopCapturing();
-        this.doc.transact(() => { for (const [id, h] of want) { const m = this.yn.get(id); if (m && Math.abs(m.get("h") - h) > 3) { m.set("h", h); n++; } } }); this.um && this.um.stopCapturing(); this.syncEdges(); new api.Notice(n ? "Подогнана высота карточек: " + n : "Высота уже по тексту");
-      }
-      // puts only the selected cards in order, where they are; nothing else moves
-      arrangeSelected() {
-        if (this.ro || !window.__bsLayout) return; const all = this.layNodes(), pick = all.filter((n) => this.sel.has(n.id) && !n.group && !n.locked && !this.hidIn(n.id));
-        if (pick.length < 2) { new api.Notice("Выделите хотя бы две карточки"); return; }
-        const edges = this.layEdges(), rel = window.__bsLayout.pack(pick, edges), x0 = Math.min(...pick.map((n) => n.x)), y0 = Math.min(...pick.map((n) => n.y)), ids = new Set(pick.map((n) => n.id));
-        const box = pick.map((n) => ({ x: rel.get(n.id).x, y: rel.get(n.id).y, w: n.w, h: n.h })), others = all.filter((n) => !n.group && !ids.has(n.id) && !this.hidIn(n.id));
-        // if the tidy block would cover a card that was not selected, the whole block steps down below it
-        let dy = 0; for (let i = 0; i < 200; i++) { let push = 0; for (const b of box) for (const o of others) if (x0 + b.x < o.x + o.w + 12 && x0 + b.x + b.w + 12 > o.x && y0 + dy + b.y < o.y + o.h + 12 && y0 + dy + b.y + b.h + 12 > o.y) push = Math.max(push, o.y + o.h + 28 - (y0 + dy + b.y)); if (!push) break; dy += push; }
-        const list = Array.from(ids); this.keepPos(list); this.um && this.um.stopCapturing();
-        this.doc.transact(() => { for (const id of list) { const m = this.yn.get(id), q = rel.get(id); m.set("x", Math.round(x0 + q.x)); m.set("y", Math.round(y0 + dy + q.y)); } });
-        this.refitFrames(list);
-        const after = this.layNodes().filter((n) => !n.group), routes = window.__bsLayout.route(after, edges), by = new Map(after.map((n) => [n.id, n]));
-        this.doc.transact(() => { for (const [id, e] of this.ye.entries()) if (ids.has(e.get("a")) || ids.has(e.get("b"))) this.putRoute(id, routes.get(id), by); });
-        this.um && this.um.stopCapturing(); this.syncEdges(); this.selBar && (this.selBar.dataset.sig = ""); this.mark(); this.toastUndo("Расставлено карточек: " + list.length + (dy ? " (сдвинуты ниже, чтобы не накрыть остальные)" : "") + ".");
-      }
-      // lays out the cards of one frame; the rest of the board stays where it is
-      async layoutFrame(gid) {
-        const g = this.yn.get(gid); if (this.ro || !g || !g.get("group") || !window.__bsLayout) return;
-        const all = this.layNodes(), box = all.find((n) => n.id === gid), inside = (n) => n.x + n.w / 2 >= box.x && n.x + n.w / 2 <= box.x + box.w && n.y + n.h / 2 >= box.y && n.y + n.h / 2 <= box.y + box.h;
-        const members = all.filter((n) => !n.group && !n.locked && (n.frame ? n.frame === gid : inside(n))); if (!members.length) { new api.Notice("В рамке нет карточек"); return; }
-        const hs = await this.fitHeights(members.map((n) => n.id)); for (const n of members) if (hs.has(n.id)) n.h = hs.get(n.id);
-        const edges = this.layEdges(), r = window.__bsLayout.frame(box, members, edges); if (!r) return;
-        this.keepPos([gid, ...r.cards.keys()]); this.um && this.um.stopCapturing();
-        this.doc.transact(() => { for (const k of ["x", "y", "w", "h"]) g.set(k, r.frame[k]); for (const [id, q] of r.cards) { const m = this.yn.get(id), n = members.find((z) => z.id === id); m.set("x", q.x); m.set("y", q.y); if (!m.get("fold")) m.set("h", n.h); m.set("frame", gid); } });
-        const after = this.layNodes().filter((n) => !n.group), routes = window.__bsLayout.route(after, edges), by = new Map(after.map((n) => [n.id, n])), own = new Set(r.cards.keys());
-        this.doc.transact(() => { for (const [id, e] of this.ye.entries()) if (own.has(e.get("a")) || own.has(e.get("b"))) this.putRoute(id, routes.get(id), by); });
-        this.um && this.um.stopCapturing(); this.syncEdges(); this.toastUndo("Рамка расставлена.");
-      }
+      previewLayout(opts) { return window.__bsLayoutPanel ? window.__bsLayoutPanel.open(this, opts && typeof opts === "object" ? opts : null) : null; }
       layoutTyped(pr, ids) {
         if (this.ro) return; ids = (ids && ids.length ? ids : Array.from(this.yn.keys())).filter((i) => this.yn.get(i) && !this.yn.get(i).get("locked") && !this.yn.get(i).get("group")); if (ids.length < 2) return; if (!ids.some((i) => this.yn.get(i).get("kind"))) { new api.Notice("У карточек нет типов. Выделите карточки и поставьте тип кнопкой с ярлыком."); return; } this.keepPos(ids); this.um && this.um.stopCapturing();
         const g = (i) => this.yn.get(i), lr = pr.dir !== "td", gp = ({ compact: [60, 16], normal: [100, 32], wide: [170, 56] })[pr.gap] || [100, 32], idx = new Map(); pr.levels.forEach((L, k) => L.forEach((n) => idx.set(n, k)));
@@ -1070,7 +986,7 @@
       childSpot(id) { const m = this.yn.get(id); let bottom = null; for (const ed of this.ye.values()) if (ed.get("a") === id) { const c = this.yn.get(ed.get("b")); if (c) bottom = Math.max(bottom == null ? -1e9 : bottom, c.get("y") + c.get("h")); } return { x: m.get("x") + m.get("w") + 90, y: bottom == null ? m.get("y") : bottom + 30 }; }
       addChild(id) { const m = this.yn.get(id); if (!m || this.ro) return; this.um && this.um.stopCapturing(); const sp = this.childSpot(id), nid = this.addCard(sp.x, sp.y); this.addEdge(id, nid, "r", "l"); this.um && this.um.stopCapturing(); this.revealCard(nid); return nid; }
       addSibling(id) { const m = this.yn.get(id); if (!m || this.ro) return; this.um && this.um.stopCapturing(); const nid = this.addCard(m.get("x"), m.get("y") + this.effH(m) + 36); for (const ed of Array.from(this.ye.values())) if (ed.get("b") === id) this.addEdge(ed.get("a"), nid, ed.get("sa") || "", "l"); this.um && this.um.stopCapturing(); this.revealCard(nid); return nid; }
-      revealCard(id) { const m = this.yn.get(id); if (!m) return; { const f = this.hidIn(id); if (f) this.foldFrames([f], false); } const a = this.screenPt(m.get("x"), m.get("y")), b = this.screenPt(m.get("x") + m.get("w"), m.get("y") + m.get("h")); if (a.x < 40 || a.y < 60 || b.x > this.root.clientWidth - 70 || b.y > this.root.clientHeight - 40) { this.cam.x = m.get("x") + m.get("w") / 2; this.cam.y = m.get("y") + m.get("h") / 2; this.applyCam(); } }
+      revealCard(id) { const m = this.yn.get(id); if (!m) return; this.unhide(id); const a = this.screenPt(m.get("x"), m.get("y")), b = this.screenPt(m.get("x") + m.get("w"), m.get("y") + m.get("h")); if (a.x < 40 || a.y < 60 || b.x > this.root.clientWidth - 70 || b.y > this.root.clientHeight - 40) { this.cam.x = m.get("x") + m.get("w") / 2; this.cam.y = m.get("y") + m.get("h") / 2; this.applyCam(); } }
       jump(id, dir) {
         const m = this.yn.get(id); if (!m) return; const c = this.center(id), V = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[dir]; let best = null, bs = 1e9;
         for (const [oid, o] of this.yn.entries()) { if (oid === id) continue; const oc = this.center(oid), dx = oc.x - c.x, dy = oc.y - c.y, along = dx * V[0] + dy * V[1]; if (along <= 0) continue; const side = Math.abs(dx * V[1] - dy * V[0]); if (side > along * 1.6) continue; const sc = along + side * 1.5; if (sc < bs) { bs = sc; best = oid; } }
@@ -1117,7 +1033,6 @@
           bar.createDiv({ cls: "osb-bsep" }); mk("lucide-copy", "Дублировать (Ctrl+D)", () => this.duplicate());
           const locked = ids.every((i) => this.yn.get(i).get("locked")); mk(locked ? "lucide-unlock" : "lucide-lock", locked ? "Разблокировать" : "Закрепить на месте", () => this.setLock(!locked));
           mk("lucide-frame", "Рамка вокруг выделенных", () => this.groupSel()); if (ids.length === 2) mk("lucide-route", "Как связаны (P)", () => this.showPath()); mk("lucide-tag", "Тип карточки", (e) => this.typeMenu(e)); if (ids.length > 1) mk("lucide-align-horizontal-distribute-center", "Выровнять", (e) => this.alignMenu(e));
-          if (ids.length > 1) mk("lucide-layout-grid", "Расставить выделенные", () => this.arrangeSelected());
           const folded = ids.every((i) => this.yn.get(i).get("fold")); mk(folded ? "lucide-chevrons-up-down" : "lucide-chevrons-down-up", folded ? "Развернуть" : "Свернуть (Z)", () => this.setFold(!folded));
           mk("lucide-languages", "Перевести", () => this.translate(bar)); if (hasOrig) mk("lucide-undo-2", "Вернуть оригинал", () => this.restoreOrig());
           bar.createDiv({ cls: "osb-bsep" }); mk("lucide-trash-2", "Удалить (Del)", () => this.removeSel()).classList.add("is-danger");
@@ -1226,6 +1141,7 @@
           if (p === t && ev.keysChanged.has("fold") && t.get("group")) this.fullDirty = true;
           if (p === t && ev.keysChanged.has("frame")) this.fullDirty = true;
         }
+        if (prov && evs.length && evs[0].transaction.origin === prov) { let n = 0, folding = false; for (const ev of evs) { if (ev.target === this.yn) continue; const k = ev.keysChanged; if (!k) continue; if (k.has("fold") || k.has("br")) folding = true; else if (k.has("x") || k.has("y")) n++; } if (folding || n >= 3) this.animate(); }
         this._dataVer++; this.scheduleFlush(); this.queueSave();
       }
       onEdges(evs) {
@@ -1244,7 +1160,8 @@
         if (!this.yn || !this.cards) return; const ro = this.ro; if (this.root) this.root.classList.toggle("is-ro", ro); if (this.feedEl) this.feedEl.style.display = ro ? "none" : "";
         if (this.fullDirty) { this.fullDirty = false; this.efull = true; for (const id of this.yn.keys()) this.dirty.set(id, 7); for (const id of this.geo.keys()) this.dirty.set(id, 7); }
         if (this.efull) { this.efull = false; for (const id of this.ye.keys()) this.edirty.add(id); for (const id of this.eg.keys()) this.edirty.add(id); }
-        const moved = [], gone = [];
+        const before = this._animWant ? this.animSnapshot() : null; this._animWant = false;
+        const moved = [], gone = [], linksChanged = this.edirty.size > 0;
         for (const [id, mk] of this.dirty) {
           const m = this.yn.get(id); if (!m) { gone.push(id); continue; }
           this.mid.set(m, id); let g = this.geo.get(id), mask = mk; const isNew = !g;
@@ -1268,8 +1185,64 @@
           for (const card of this._sc) { const s = this.adj.get(card); if (s && s.size < 3000) for (const eid of s) { const r = this.eg.get(eid); if (r) r.dirty = true; } } this._sc = null;
         }
         this.cull(); this.cullInk && this.cullInk();
+        if (linksChanged) for (const [id, e] of this.els) { const m = this.yn.get(id); if (!m) continue; this.branchButton(id, m, e); const off = this.hidIn(id) ? "none" : ""; if (e.el.style.display !== off) e.el.style.display = off; }
+        if (before) this.playFrom(before);
         if (this._flashQ.size) { const q = this._flashQ; this._flashQ = new Set(); this.flashMany(q); }
         this.mark(); this.renderMini(); if (this.emptyEl) this.emptyEl.classList.toggle("is-hidden", this.yn.size > 0);
+      }
+      // ask for the next redraw to be played as a movement
+      animate() { if (this._batch && this._animWant) return; if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return; this._animWant = true; this.scheduleFlush(); }
+      animSnapshot() {
+        this.animEnd(); const cards = new Map(), links = new Set();
+        for (const [id, e] of this.els) { const g = this.geo.get(id); if (g && e.el.style.display !== "none") cards.set(id, { x: g.x, y: g.y, w: g.w, h: g.h }); }
+        for (const [id, r] of this.edgeEls) if (r.g.style.display !== "none") links.add(id);
+        const ghosts = new Map(); if (cards.size <= 400) for (const id of cards.keys()) ghosts.set(id, this.els.get(id).el);
+        return { cards, links, ghosts };
+      }
+      putGeo(id, q) {
+        const g = this.geo.get(id); if (!g) return; g.x = q.x; g.y = q.y; g.w = q.w; g.h = q.h; const e = this.els.get(id);
+        if (e) { const s = e.el.style; s.left = q.x + "px"; s.top = q.y + "px"; s.width = q.w + "px"; s.height = q.h + "px"; e.gx = q.x; e.gy = q.y; e.gw = q.w; e.gh = q.h; }
+      }
+      redrawLinksOf(ids) {
+        this._slotC = null; const done = new Set();
+        for (const id of ids) for (const eid of this.adj.get(id) || []) { if (done.has(eid)) continue; done.add(eid); const r = this.eg.get(eid), el = this.edgeEls.get(eid); if (!r) continue; r.bb = null; if (el) this.drawEdge(eid, r, el); else r.dirty = true; }
+      }
+      animEnd() { const a = this._an; if (!a) return; this._an = null; cancelAnimationFrame(a.raf); clearTimeout(a.guard); for (const [id, t] of a.list) { this.putGeo(id, t.to); const e = this.els.get(id); if (e) e.el.style.opacity = ""; } for (const el of a.ghosts) el.remove(); this.redrawLinksOf(a.list.keys()); }
+      playFrom(before) {
+        const list = new Map(), vanish = [], shown = (id) => !this.hidIn(id);
+        const fromRect = (id, own) => { const up = this.rep(id), b = before.cards.get(up) || own; return { x: b.x + b.w / 2 - own.w * 0.3, y: b.y + b.h / 2 - own.h * 0.3, w: own.w * 0.6, h: own.h * 0.6 }; };
+        for (const [id, e] of this.els) {
+          const g = this.geo.get(id); if (!g || !shown(id)) continue; const to = { x: g.x, y: g.y, w: g.w, h: g.h }, was = before.cards.get(id);
+          if (was) { if (was.x !== to.x || was.y !== to.y || was.w !== to.w || was.h !== to.h) list.set(id, { from: was, to }); }
+          else { // it came out of hiding: it flies out of whatever held it
+            let holder = null; for (let up = id, i = 0; i < 12 && !holder; i++) { const f = this.yn.get(up) && this.yn.get(up).get("frame"); if (f && before.cards.has(f)) holder = before.cards.get(f); else { const from = (this.links().into.get(up) || []).find((q) => before.cards.has(q)); if (from) holder = before.cards.get(from); else { const next = (this.links().into.get(up) || [])[0]; if (!next) break; up = next; } } }
+            if (holder) list.set(id, { from: { x: holder.x + holder.w / 2 - to.w * 0.3, y: holder.y + Math.min(holder.h, 60) / 2 - to.h * 0.3, w: to.w * 0.6, h: to.h * 0.6 }, to, fade: true });
+          }
+        }
+        for (const [id, was] of before.cards) if (this.yn.get(id) && !shown(id) && before.ghosts.has(id)) vanish.push([id, was]);
+        if (!list.size && !vanish.length) return; if (list.size + vanish.length > 400) return;
+        const ghosts = [];
+        for (const [id, was] of vanish) {
+          const up = this.rep(id), g = this.geo.get(up), el = before.ghosts.get(id).cloneNode(true); el.removeAttribute("data-id"); el.classList.add("osb-fading"); el.classList.remove("is-sel"); el.style.display = ""; el.style.left = was.x + "px"; el.style.top = was.y + "px"; el.style.width = was.w + "px"; el.style.height = was.h + "px"; this.cards.appendChild(el); ghosts.push(el);
+          const tx = g ? g.x + g.w / 2 - was.x - was.w / 2 : 0, ty = g ? g.y + Math.min(g.h, 60) / 2 - was.y - was.h / 2 : 0;
+          el.animate([{ transform: "translate(0px, 0px) scale(1)", opacity: 1 }, { transform: "translate(" + tx + "px, " + ty + "px) scale(.35)", opacity: 0 }], { duration: 360, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" });
+        }
+        for (const [eid, r] of this.edgeEls) if (!before.links.has(eid) && r.g.style.display !== "none") r.g.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 560 });
+        const a = this._an = { list, ghosts, raf: 0, guard: 0, t0: performance.now() }, ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2), DUR = 460;
+        const step = (now) => {
+          if (this._an !== a) return; const t = Math.min(1, Math.max(0, (now - a.t0) / DUR)), k = ease(t);
+          for (const [id, q] of a.list) { this.putGeo(id, { x: q.from.x + (q.to.x - q.from.x) * k, y: q.from.y + (q.to.y - q.from.y) * k, w: q.from.w + (q.to.w - q.from.w) * k, h: q.from.h + (q.to.h - q.from.h) * k }); if (q.fade) { const e = this.els.get(id); if (e) e.el.style.opacity = String(k); } }
+          this.redrawLinksOf(a.list.keys());
+          if (t < 1) a.raf = requestAnimationFrame(step); else this.animEnd();
+        };
+        a.guard = setTimeout(() => this.animEnd(), DUR + 700); step(a.t0); this._an && (a.raf = requestAnimationFrame(step));
+      }
+      // moves the view there smoothly
+      camTo(to) {
+        cancelAnimationFrame(this._camRaf || 0); const from = Object.assign({}, this.cam), t0 = performance.now();
+        if (!(from.k > 0) || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) { this.cam = Object.assign({}, to); this.applyCam(); return; }
+        const step = (now) => { const t = Math.min(1, (now - t0) / 380), k = 1 - Math.pow(1 - t, 3), z = from.k * Math.pow(to.k / from.k, k); this.cam = { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, k: z }; this.applyCam(); if (t < 1) this._camRaf = requestAnimationFrame(step); };
+        this._camRaf = requestAnimationFrame(step);
       }
       dropCard(id) {
         const g = this.geo.get(id); if (g) { this.fmSet(id, g.f, ""); this.tsum -= g.n || 0; this.geo.delete(id); } const e = this.els.get(id); if (e) { e.el.remove(); this.els.delete(id); } this.sel.delete(id);
@@ -1333,9 +1306,9 @@
       syncCard(id, m, e, mask) {
         const g = this.geo.get(id), s = e.el.style; if (!g) return;
         { const gone = this.hidIn(id) ? "none" : ""; if (s.display !== gone) s.display = gone; }
-        if (mask & 1) { if (e.gx !== g.x) { s.left = g.x + "px"; e.gx = g.x; } if (e.gy !== g.y) { s.top = g.y + "px"; e.gy = g.y; } if (e.gw !== g.w) { s.width = g.w + "px"; e.gw = g.w; } const h = m.get("h"); if (e.gh !== h) { s.height = h + "px"; e.gh = h; } }
+        if (mask & 1) { if (e.gx !== g.x) { s.left = g.x + "px"; e.gx = g.x; } if (e.gy !== g.y) { s.top = g.y + "px"; e.gy = g.y; } if (e.gw !== g.w) { s.width = g.w + "px"; e.gw = g.w; } const h = g.grp ? g.h : m.get("h"); if (e.gh !== h) { s.height = h + "px"; e.gh = h; } }
         if (mask & 4) {
-          const locked = !!m.get("locked"), cl = e.el.classList; cl.toggle("is-locked", locked); cl.toggle("is-group", g.grp); cl.toggle("is-fold", m.get("group") ? this.foldedM(m) : !!m.get("fold")); this.frameButton(id, m, e); const col = g.col; if (e.gc !== col) { e.gc = col; s.setProperty("--card", col || "var(--background-modifier-border)"); cl.toggle("has-color", !!col); }
+          const locked = !!m.get("locked"), cl = e.el.classList; cl.toggle("is-locked", locked); cl.toggle("is-group", g.grp); cl.toggle("is-fold", m.get("group") ? this.foldedM(m) : !!m.get("fold")); this.frameButton(id, m, e); this.branchButton(id, m, e); const col = g.col; if (e.gc !== col) { e.gc = col; s.setProperty("--card", col || "var(--background-modifier-border)"); cl.toggle("has-color", !!col); }
           if (!e.lite) {
             e.ta.readOnly = this.ro || locked;
             const lb = m.get("lastBy") || m.get("by"), la = m.get("lastAt"); const shortN = (n) => (n.length > 14 ? n.slice(0, 13) + "…" : n); const bt = lb ? shortN(lb) + (la ? " · " + new Date(la).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "") : ""; if (e.by.textContent !== bt) e.by.textContent = bt; e.by.style.setProperty("--c", m.get("lastColor") || "var(--text-faint)"); e.by.title = (m.get("by") ? "Создал: " + m.get("by") + "\n" : "") + (lb ? "Последним менял: " + lb : "");
@@ -1375,8 +1348,66 @@
       effH(m) { return (m.get("group") ? this.foldedM(m) : m.get("fold")) ? 52 : m.get("h"); }
       // ---------- folding frames: shared through the board's data; a viewer who may not edit folds only for himself ----------
       foldedM(m) { return this._lf && this._lf.has(m) ? this._lf.get(m) : !!m.get("fold"); }
-      hidIn(id) { const m = this.yn.get(id), f = m && !m.get("group") && m.get("frame"); if (!f) return ""; const g = this.yn.get(f); return g && g.get("group") && this.foldedM(g) ? f : ""; }
-      rep(id) { return this.hidIn(id) || id; }
+      frameOf(id) { const m = this.yn.get(id), f = m && !m.get("group") && m.get("frame"); if (!f) return ""; const g = this.yn.get(f); return g && g.get("group") && this.foldedM(g) ? f : ""; }
+      // what stands for a hidden card: the folded frame it lies in, or the card whose folded branch holds it ("" when in sight)
+      hidIn(id) { return this.frameOf(id) || this.branchHidden().get(id) || ""; }
+      rep(id) { let r = id; for (let i = 0; i < 12; i++) { const up = this.hidIn(r); if (!up) break; r = up; } return r; }
+      brFolded(m) { return !!m && (this._lbr && this._lbr.has(m) ? this._lbr.get(m) : !!m.get("br")); }
+      links() {
+        if (this._outV === this._dataVer && this._out) return this._out;
+        const out = new Map(), into = new Map(), add = (map, k, v) => { let l = map.get(k); if (!l) map.set(k, l = []); l.push(v); };
+        for (const e of this.ye.values()) { const a = e.get("a"), b = e.get("b"); if (a !== b && this.yn.get(a) && this.yn.get(b)) { add(out, a, b); add(into, b, a); } }
+        this._outV = this._dataVer; return (this._out = { out, into });
+      }
+      branchKids(id) { const m = this.yn.get(id); return !!m && !m.get("group") && !!this.links().out.get(id); }
+      // everything that follows the folded card along the arrows, except what is also reached from somewhere else
+      branchHidden() {
+        const key = this._dataVer + "|" + (this._brVer || 0); if (this._brKey === key) return this._brMap; const hidden = new Map(); this._brKey = key; this._brMap = hidden;
+        if (!this.yn || !this.ye) return hidden; const roots = []; this.yn.forEach((m, id) => { if (this.brFolded(m)) roots.push(id); }); if (!roots.length) return hidden;
+        const { out, into } = this.links(); roots.sort();
+        for (const root of roots) {
+          if (hidden.has(root)) continue;
+          const down = new Set(), q = [root]; for (let i = 0; i < q.length; i++) for (const t of out.get(q[i]) || []) if (t !== root && !down.has(t)) { down.add(t); q.push(t); }
+          const held = [], kept = new Set();
+          for (const id of down) if ((into.get(id) || []).some((f) => f !== root && !down.has(f) && !hidden.has(f))) { kept.add(id); held.push(id); }
+          for (let i = 0; i < held.length; i++) { if (this.brFolded(this.yn.get(held[i]))) continue; for (const t of out.get(held[i]) || []) if (down.has(t) && !kept.has(t)) { kept.add(t); held.push(t); } }
+          for (const id of down) if (!kept.has(id) && !hidden.has(id)) hidden.set(id, root);
+        }
+        // a card hidden under a card that got hidden later belongs to the outer one
+        for (const [id, r] of hidden) { let top = r; for (let i = 0; i < 12 && hidden.has(top); i++) top = hidden.get(top); if (top !== r) hidden.set(id, top); }
+        return hidden;
+      }
+      setBranch(ids, on) {
+        const list = ids.filter((i) => { const m = this.yn.get(i); return m && this.branchKids(i) && this.brFolded(m) !== on; }); if (!list.length) return;
+        this.animate();
+        if (this.ro) { this._lbr = this._lbr || new WeakMap(); for (const id of list) this._lbr.set(this.yn.get(id), on); }
+        else { this.um && this.um.stopCapturing(); this.doc.transact(() => { for (const id of list) { const m = this.yn.get(id); if (on) m.set("br", true); else m.delete("br"); } }); this.um && this.um.stopCapturing(); }
+        this._brVer = (this._brVer || 0) + 1; this.dropHiddenSel(); this.refold();
+      }
+      dropHiddenSel() { if (!this.sel.size) return; const keep = new Set(Array.from(this.sel).filter((i) => !this.hidIn(i))); if (keep.size !== this.sel.size) { this.sel = keep; this.mark(); } }
+      // opens whatever hides the card, the outermost first
+      unhide(id) { for (let i = 0; i < 12; i++) { const f = this.frameOf(id); if (f) { this.foldFrames([f], false); continue; } const r = this.branchHidden().get(id); if (r) { this.setBranch([r], false); continue; } break; } }
+      foldEverything(on) {
+        this.animate(); const frames = [], heads = [];
+        const { into } = this.links(); this.yn.forEach((m, id) => { if (m.get("group")) frames.push(id); else if (this.branchKids(id)) heads.push(id); });
+        // folding all branches means: only the cards where chains begin stay in sight
+        this._batch = true; const starts = heads.filter((id) => !into.get(id));
+        if (on) { this.setBranch(starts.length ? starts : heads.slice(0, 1), true); this.foldFrames(frames, true); }
+        else { this.setBranch(heads, false); this.foldFrames(frames, false); }
+        this._batch = false; this.refold(); this.fit(true);
+      }
+      // the round button on a card that has something after it: folds the whole branch, shows how much is inside
+      branchButton(id, m, e) {
+        const has = !m.get("group") && !!this.links().out.get(id);
+        if (!has) { if (e.brb) { e.brb.remove(); e.brb = null; } return; }
+        if (!e.brb || e.brb.parentNode !== e.el) {
+          const b = e.el.createDiv({ cls: "osb-br" }); e.brb = b; b._on = null;
+          b.addEventListener("pointerdown", (ev) => { if (ev.button === 0) ev.stopPropagation(); }); b.addEventListener("dblclick", (ev) => ev.stopPropagation());
+          b.addEventListener("click", (ev) => { ev.stopPropagation(); const mm = this.yn.get(id); if (mm) this.setBranch([id], !this.brFolded(mm)); });
+        }
+        const on = this.brFolded(m), b = e.brb; let n = 0; if (on) for (const r of this.branchHidden().values()) if (r === id) n++;
+        const sig = on ? "+" + n : "-"; if (b._on !== sig) { b._on = sig; b.empty(); api.setIcon(b.createSpan(), on ? "lucide-chevron-right" : "lucide-minus"); if (on) b.createSpan({ text: String(n) }); b.classList.toggle("is-on", on); b.setAttribute("title", on ? "Развернуть ветку: скрыто " + n : "Свернуть всё, что идёт от этой карточки"); }
+      }
       membersOf(gid) {
         const g = this.yn.get(gid); if (!g) return []; const out = [], x = g.get("x"), y = g.get("y"), w = g.get("w"), h = g.get("h");
         for (const [id, m] of this.yn.entries()) { if (id === gid || m.get("group")) continue; const f = m.get("frame"); if (f === gid) out.push(id); else if (!f) { const cx = m.get("x") + m.get("w") / 2, cy = m.get("y") + m.get("h") / 2; if (cx >= x && cx <= x + w && cy >= y && cy <= y + h) out.push(id); } }
@@ -1384,6 +1415,7 @@
       }
       foldFrames(ids, on) {
         const frames = ids.filter((i) => { const m = this.yn.get(i); return m && m.get("group") && this.foldedM(m) !== on; }); if (!frames.length) return;
+        this.animate();
         if (this.ro) { this._lf = this._lf || new WeakMap(); for (const gid of frames) this._lf.set(this.yn.get(gid), on); }
         else {
           // whoever lay inside the frame without being written down as its card is written down now, or he would stay on screen
@@ -1391,10 +1423,10 @@
           this.doc.transact(() => { for (const [gid, list] of mine) { for (const id of list) { const m = this.yn.get(id); if (m.get("frame") !== gid) m.set("frame", gid); } this.yn.get(gid).set("fold", on); } });
           this.um && this.um.stopCapturing();
         }
-        if (on && this.sel.size) { const keep = new Set(Array.from(this.sel).filter((i) => !this.hidIn(i))); if (keep.size !== this.sel.size) { this.sel = keep; this.mark(); } }
+        this._brVer = (this._brVer || 0) + 1; if (on) this.dropHiddenSel();
         this.refold();
       }
-      refold() { this.fullDirty = true; this.selBar && (this.selBar.dataset.sig = ""); this._selVer++; this.sync(); this.renderSelBar(); }
+      refold() { this.fullDirty = true; this.selBar && (this.selBar.dataset.sig = ""); this._selVer++; if (this._batch) return; this.sync(); this.renderSelBar(); }
       foldAll(on) { this.foldFrames(Array.from(this.yn.keys()).filter((i) => this.yn.get(i).get("group")), on); }
       // the button on a frame; folded, it is the whole plaque: arrow, name, number of cards
       frameButton(id, m, e) {
@@ -1543,7 +1575,7 @@
       }
       edgeLite(r) { if (r.lite) return; for (const k of ["hit", "tx", "ea", "eb", "mc"]) { r[k].remove(); r[k] = null; } r.lite = true; }
       drawEdge(id, r, e) {
-        const ra = this.rep(r.a), rb = this.rep(r.b), moved = ra !== r.a || rb !== r.b; if (ra === rb && moved) { e.g.style.display = "none"; return; } if (e.g.style.display) e.g.style.display = "";
+        const ra = this.rep(r.a), rb = this.rep(r.b), moved = ra !== r.a || rb !== r.b, inBranch = this.branchHidden(); if (inBranch.has(r.a) || inBranch.has(r.b) || (ra === rb && moved)) { e.g.style.display = "none"; return; } if (e.g.style.display) e.g.style.display = "";
         const m = r.m, A0 = this.geo.get(ra), B0 = this.geo.get(rb); if (!A0 || !B0) return; const A = { x: A0.x + A0.w / 2, y: A0.y + A0.h / 2 }, B = { x: B0.x + B0.w / 2, y: B0.y + B0.h / 2 };
         if (!e.lite) { const ls = m.get("ls") || "", ad = m.get("ad") || "end", ec = m.get("ec") || ""; e.ln.style.strokeDasharray = ls === "dash" ? "9 6" : ls === "dot" ? "1 7" : ""; e.ln.style.strokeLinecap = ls === "dot" ? "round" : ""; if (ec) e.ln.style.setProperty("--ec", ec); else e.ln.style.removeProperty("--ec"); if (ad === "none") e.ln.removeAttribute("marker-end"); else e.ln.setAttribute("marker-end", "url(#osb-arrow)"); if (ad === "both") e.ln.setAttribute("marker-start", "url(#osb-arrow)"); else e.ln.removeAttribute("marker-start"); }
         else { e.ln.removeAttribute("marker-end"); e.ln.removeAttribute("marker-start"); }
@@ -1551,7 +1583,7 @@
         let p = (sa0 && this.anchorSide(r.a, sa0, sla)) || this.anchor(ra, B), q = (sb0 && this.anchorSide(r.b, sb0, slb)) || this.anchor(rb, A); const rt = moved ? null : this.routeOf(m, A0, B0); let ep; if (rt) { ep = window.__bsLayout.pathD(rt, 12); p = { x: rt[0][0], y: rt[0][1] }; q = { x: rt[rt.length - 1][0], y: rt[rt.length - 1][1] }; } else ep = this.edgePath(p, q, m.get("sh") || "", sa0, sb0); e.g.classList.toggle("is-long", !!rt && ep.length > 900); e.ln.setAttribute("d", ep.d); e.pq = [p.x, p.y, q.x, q.y];
         if (!e.lite) { for (const [k, pt] of [["ea", p], ["eb", q]]) { e[k].setAttribute("cx", pt.x); e[k].setAttribute("cy", pt.y); } e.hit.setAttribute("d", ep.d); e.tx.setAttribute("x", ep.mid.x); e.tx.setAttribute("y", ep.mid.y - 8); e.mc.setAttribute("transform", "translate(" + ep.mid.x + " " + ep.mid.y + ")"); const lb = m.get("label") || ""; if (e.tx.textContent !== lb) e.tx.textContent = lb; }
       }
-      select(set) { if (set.size === 1 && this.yn) { const f = this.hidIn(set.values().next().value); if (f) this.foldFrames([f], false); }
+      select(set) { if (set.size === 1 && this.yn) { const one = set.values().next().value; if (this.hidIn(one)) this.unhide(one); }
         if (this.ro) { if (this.sel.size) { this.sel = new Set(); this.mark(); } return; } this.sel = set; if (set.size) this.selEdge = null; this.mark(); this.publish(); }
       mark() {
         this._selVer++; this.renderSelBar(); const cur = this.sel, old = this._markSel;
@@ -1570,10 +1602,12 @@
         if (!this.world) return; const c = this.cam; if (!isFinite(c.x) || !isFinite(c.y) || !(c.k > 0) || !isFinite(c.k)) { c.x = 0; c.y = 0; c.k = 1; }
         this.renderMini(); if (this.draw && this._ck !== c.k) { this._ck = c.k; this.drawCursor(); } if (this.resetBtn) this.resetBtn.title = "Масштаб " + Math.round(c.k * 100) + "% (клик — 100%)"; this.renderSelBar(); this.world.style.transform = "translate(" + (this.root.clientWidth / 2 - c.x * c.k) + "px," + (this.root.clientHeight / 2 - c.y * c.k) + "px) scale(" + c.k + ")"; this.paintCursors(); if (this._inkCvOn) { const o = this._inkCv0; this.inkCv.style.transform = "translate(" + ((o.x - c.x) * c.k) + "px," + ((o.y - c.y) * c.k) + "px) scale(" + (c.k / o.k) + ")"; } this.scheduleCull();
       }
-      fit() { const ms = this.yn ? Array.from(this.yn.entries()).filter(([i]) => !this.hidIn(i)).map((q) => q[1]) : []; if (!ms.length) { this.cam = { x: 0, y: 0, k: 1 }; return this.applyCam(); } let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const m of ms) { a = Math.min(a, m.get("x")); b = Math.min(b, m.get("y")); c = Math.max(c, m.get("x") + m.get("w")); d = Math.max(d, m.get("y") + m.get("h")); } const w = this.root.clientWidth || 800, h = this.root.clientHeight || 600; this.cam = { x: (a + c) / 2, y: (b + d) / 2, k: Math.min(1.2, Math.max(.03, Math.min((w - 120) / Math.max(1, c - a), (h - 140) / Math.max(1, d - b)))) }; this.applyCam(); }
+      fit(smooth) { const ms = this.yn ? Array.from(this.yn.entries()).filter(([i]) => !this.hidIn(i)).map((q) => q[1]) : []; if (!ms.length) { this.cam = { x: 0, y: 0, k: 1 }; return this.applyCam(); } let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const m of ms) { a = Math.min(a, m.get("x")); b = Math.min(b, m.get("y")); c = Math.max(c, m.get("x") + m.get("w")); d = Math.max(d, m.get("y") + m.get("h")); } const w = this.root.clientWidth || 800, h = this.root.clientHeight || 600; const to = { x: (a + c) / 2, y: (b + d) / 2, k: Math.min(1.2, Math.max(.03, Math.min((w - 120) / Math.max(1, c - a), (h - 140) / Math.max(1, d - b)))) }; if (smooth === true) { this.camTo(to); return; } cancelAnimationFrame(this._camRaf || 0); this.cam = to; this.applyCam(); }
       // ---------- input ----------
       bindInput() {
         const r = this.root;
+        // dragging a card or the canvas must never paint a text selection; only fields where one types can be selected
+        this.contentEl.addEventListener("selectstart", (e) => { const t = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement); if (!t || !t.closest("textarea, input, [contenteditable=true]")) e.preventDefault(); });
         r.addEventListener("pointerdown", (e) => {
           if (e.target.closest(".osb-card:not(.osb-ghost), .osb-sel, .osb-search, .osb-rail, .osb-help, .osb-dtb, .osb-lbl, g")) { if (!(this.draw && e.target.closest(".osb-card"))) return; }
           if (e.button !== 0 && e.button !== 1) return; const p = this.pt(e);
@@ -1623,8 +1657,8 @@
           const card = e.target.closest && e.target.closest(".osb-card"), eg = e.target.closest && e.target.closest("g");
           if (card) {
             const id = card.dataset.id; if (!this.sel.has(id)) this.select(new Set([id]));
-            { const gm = this.yn.get(id); if (gm && gm.get("group")) { const f = this.foldedM(gm); it(f ? "Развернуть рамку" : "Свернуть рамку", f ? "lucide-chevron-down" : "lucide-chevron-right", () => this.foldFrames([id], !f)); it("Расставить внутри рамки", "lucide-wand-sparkles", () => this.layoutFrame(id)); } }
-            if (this.sel.size > 1) it("Расставить выделенные", "lucide-layout-grid", () => this.arrangeSelected());
+            { const gm = this.yn.get(id); if (gm && gm.get("group")) { const f = this.foldedM(gm); it(f ? "Развернуть рамку" : "Свернуть рамку", f ? "lucide-chevron-down" : "lucide-chevron-right", () => this.foldFrames([id], !f)); } }
+            { const list = Array.from(this.sel).filter((i) => this.branchKids(i)); if (list.length) { const f = list.every((i) => this.brFolded(this.yn.get(i))); it(f ? "Развернуть ветку" : "Свернуть ветку (всё, что идёт от карточки)", f ? "lucide-unfold-vertical" : "lucide-fold-vertical", () => this.setBranch(list, !f)); } }
             it("Дублировать", "lucide-copy", () => { for (const s of Array.from(this.sel)) { const n = this.yn.get(s); if (n) this.addCard(n.get("x") + 30, n.get("y") + 30, n.get("text").toString()); } });
             it("Экспорт выделенного…", "lucide-image-down", () => this.exportDialog()); { const fm = this.yn.get(id); if (fm && fm.get("frame")) it("Убрать из рамки", "lucide-square-dashed", () => { this.doc.transact(() => { for (const s2 of this.sel) { const mm = this.yn.get(s2); if (mm) mm.delete("frame"); } }); }); } it("Связи выделенных: изогнуть", "lucide-spline", () => this.styleLinksOf(Array.from(this.sel), { sh: "" })); it("Связи выделенных: выпрямить", "lucide-slash", () => this.styleLinksOf(Array.from(this.sel), { sh: "straight" })); it("Рамка вокруг выделенных", "lucide-frame", () => this.groupSel()); it("Копировать текст", "lucide-clipboard", () => { const n = this.yn.get(id); if (n) navigator.clipboard.writeText(n.get("text").toString()).catch(() => {}); });
             it("На передний план", "lucide-bring-to-front", () => { const n = this.yn.get(id), e2 = this.els.get(id); if (e2) this.cards.appendChild(e2.el); });
@@ -1640,7 +1674,7 @@
           } else {
             it("Новая карточка здесь", "lucide-square-plus", () => this.addCard(w.x - 130, w.y - 30));
             it("Вставить построчно: строка — карточка", "lucide-list-plus", async () => { try { const t = await navigator.clipboard.readText(), ls = t.replace(/\r/g, "").split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 200); if (!ls.length) return; this.um && this.um.stopCapturing(); const cols = Math.max(1, Math.min(5, Math.ceil(Math.sqrt(ls.length)))), ids = []; ids.push(...this.pasteLines(ls, w, cols)); this.um && this.um.stopCapturing(); this.select(new Set(ids)); } catch (er) { /* no access */ } }); it("Вставить текст карточкой", "lucide-clipboard-paste", async () => { try { const t = await navigator.clipboard.readText(); if (t) this.addCard(w.x - 130, w.y - 30, t); } catch (er) { /* no access */ } });
-            m.addSeparator(); if (this.yn.size > 1) it("Умная раскладка — с предпросмотром", "lucide-wand-sparkles", () => this.previewLayout("wide")); if (this.yn.size > 1 && !Array.from(this.yn.values()).some((q) => q.get("group"))) { it("Упорядочить всё по сетке", "lucide-grid-3x3", () => this.tidy("grid", null)); it("Расставить сеткой", "lucide-layout-grid", () => this.tidy("cells", null)); m.addSeparator(); } it("Показать всё", "lucide-maximize", () => this.fit());
+            m.addSeparator(); if (this.yn.size > 1) it("Умная раскладка…", "lucide-wand-sparkles", () => this.previewLayout()); it("Показать всё", "lucide-maximize", () => this.fit());
           }
           m.showAtMouseEvent(e);
         });

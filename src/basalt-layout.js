@@ -6,7 +6,10 @@
 //  4. long blocks are folded into several columns so that the whole board fits a wide screen as large as possible.
 (() => {
   "use strict";
-  const GAP = 28, COLGAP = 24, PAD = 24, HEAD = 64, BLOCKGAP = 48, BANDGAP = 48, LAYERGAP = 96;
+  const PAD = 24, HEAD = 64;
+  let GAP = 28, COLGAP = 24, BLOCKGAP = 48, BANDGAP = 48, LAYERGAP = 96;
+  // the distances between cards and blocks, scaled by one number chosen in the layout panel
+  const spaced = (k, fn) => { const keep = [GAP, COLGAP, BLOCKGAP, BANDGAP, LAYERGAP]; k = Math.max(0.5, Math.min(3, +k || 1)); [GAP, COLGAP, BLOCKGAP, BANDGAP, LAYERGAP] = keep.map((v) => Math.round(v * k)); try { return fn(); } finally { [GAP, COLGAP, BLOCKGAP, BANDGAP, LAYERGAP] = keep; } };
   const SHAPES = { wide: { w: 1700, h: 860, rows: 3 }, square: { w: 1200, h: 1200, rows: 5 }, phone: { w: 390, h: 800, rows: 99 } };
 
   const cx = (n) => n.x + n.w / 2, cy = (n) => n.y + n.h / 2;
@@ -359,7 +362,100 @@
     return cards;
   }
 
-  const api = { smart, frame, pack, route, pathD, stamp };
+  // ---------------------------------------------------------------- the other shapes: trees, a radial map, a circle, a grid
+  const size = (n) => (n.w + n.h) / 2;
+  // pushes cards that still lie on each other apart along the shorter way
+  function unstack(list, pos, gap) {
+    for (let it = 0; it < 300; it++) {
+      let moved = false;
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j], p = pos.get(a.id), q = pos.get(b.id);
+        const dx = q.x + b.w / 2 - (p.x + a.w / 2), dy = q.y + b.h / 2 - (p.y + a.h / 2), ox = (a.w + b.w) / 2 + gap - Math.abs(dx), oy = (a.h + b.h) / 2 + gap - Math.abs(dy);
+        if (ox <= 0.5 || oy <= 0.5) continue;
+        moved = true;
+        if (ox < oy) { const k = (ox / 2) * (dx < 0 ? -1 : 1); p.x -= k; q.x += k; } else { const k = (oy / 2) * (dy < 0 ? -1 : 1); p.y -= k; q.y += k; }
+      }
+      if (!moved) break;
+    }
+  }
+  const boxed = (list, pos) => {
+    const x = Math.min(...list.map((n) => pos.get(n.id).x)), y = Math.min(...list.map((n) => pos.get(n.id).y));
+    let w = 0, h = 0; for (const n of list) { const p = pos.get(n.id); p.x -= x; p.y -= y; w = Math.max(w, p.x + n.w); h = Math.max(h, p.y + n.h); }
+    return { w, h, pos };
+  };
+  function radial(comp, edges, rootId, gap) {
+    const by = new Map(comp.map((n) => [n.id, n])), und = new Map(comp.map((n) => [n.id, []])), has = new Set();
+    for (const e of edges) if (by.has(e.a) && by.has(e.b) && e.a !== e.b) { und.get(e.a).push(e.b); und.get(e.b).push(e.a); has.add(e.b); }
+    const byDegree = (l) => l.slice().sort((a, b) => und.get(b.id).length - und.get(a.id).length);
+    const root = by.has(rootId) ? rootId : (byDegree(comp.filter((n) => !has.has(n.id)))[0] || byDegree(comp)[0]).id;
+    const depth = new Map([[root, 0]]), kids = new Map(comp.map((n) => [n.id, []])), q = [root];
+    for (let i = 0; i < q.length; i++) for (const t of und.get(q[i])) if (!depth.has(t)) { depth.set(t, depth.get(q[i]) + 1); kids.get(q[i]).push(t); q.push(t); }
+    const weight = new Map(); for (let i = q.length - 1; i >= 0; i--) { const k = kids.get(q[i]); weight.set(q[i], k.length ? k.reduce((s, c) => s + weight.get(c), 0) : size(by.get(q[i])) + gap); }
+    const angle = new Map(), span = new Map([[root, [-Math.PI, Math.PI]]]);
+    for (const id of q) {
+      const [a0, a1] = span.get(id), k = kids.get(id), total = k.reduce((s, c) => s + weight.get(c), 0); angle.set(id, (a0 + a1) / 2);
+      let at = a0; for (const c of k) { const part = ((a1 - a0) * weight.get(c)) / total; span.set(c, [at, at + part]); at += part; }
+    }
+    const rings = []; for (const id of q) (rings[depth.get(id)] = rings[depth.get(id)] || []).push(id);
+    const radius = [0];
+    for (let d = 1; d < rings.length; d++) {
+      const reach = (l) => Math.max(...l.map((id) => size(by.get(id)))) / 2;
+      let r = radius[d - 1] + reach(rings[d - 1]) + reach(rings[d]) + gap * 2;
+      if (rings[d].length > 1) r = Math.max(r, Math.min(r * 2.2, rings[d].reduce((s, id) => s + size(by.get(id)) + gap, 0) / (2 * Math.PI)));
+      radius[d] = r;
+    }
+    const pos = new Map(); for (const id of q) { const n = by.get(id), r = radius[depth.get(id)], a = angle.get(id); pos.set(id, { x: Math.cos(a) * r * 1.2 - n.w / 2, y: Math.sin(a) * r - n.h / 2 }); }
+    unstack(comp, pos, gap);
+    return boxed(comp, pos);
+  }
+  function tree(comp, edges, down) {
+    const list = down ? comp.map((n) => ({ id: n.id, x: n.y, y: n.x, w: n.h, h: n.w })) : comp;
+    const b = layered(list, edges), pos = new Map(b.put.map(([id, x, y]) => [id, down ? { x: y, y: x } : { x, y }]));
+    return boxed(comp, pos);
+  }
+  function circle(list, edges, gap) {
+    const order = follow(reading(list), edges), total = order.reduce((s, n) => s + size(n) + gap, 0), r = Math.max(total / (2 * Math.PI), Math.max(...order.map(size)));
+    const pos = new Map(); let at = 0;
+    for (const n of order) { const part = size(n) + gap, a = -Math.PI / 2 + (2 * Math.PI * (at + part / 2)) / total; at += part; pos.set(n.id, { x: Math.cos(a) * r * 1.25 - n.w / 2, y: Math.sin(a) * r - n.h / 2 }); }
+    unstack(order, pos, gap);
+    return boxed(order, pos);
+  }
+  function even(list, edges, columns) {
+    const order = follow(reading(list), edges), cols = Math.max(1, Math.min(order.length, columns || Math.ceil(Math.sqrt(order.length * 1.4))));
+    const widths = []; order.forEach((n, i) => { widths[i % cols] = Math.max(widths[i % cols] || 0, n.w); });
+    const pos = new Map(); let y = 0;
+    for (let i = 0; i < order.length; i += cols) { const row = order.slice(i, i + cols); let x = 0; row.forEach((n, k) => { pos.set(n.id, { x: x + (widths[k] - n.w) / 2, y }); x += widths[k] + COLGAP; }); y += Math.max(...row.map((n) => n.h)) + GAP; }
+    return boxed(order, pos);
+  }
+  // blocks of unlinked groups side by side, in rows no wider than a screen shape allows
+  function shelve(blocks) {
+    blocks.sort((a, b) => b.h * b.w - a.h * a.w);
+    const area = blocks.reduce((s, b) => s + (b.w + BLOCKGAP) * (b.h + BLOCKGAP), 0), limit = Math.max(...blocks.map((b) => b.w), Math.sqrt(area * 1.8));
+    const pos = new Map(); let x = 0, y = 0, tall = 0, wide = 0;
+    for (const b of blocks) { if (x && x + b.w > limit) { x = 0; y += tall + BLOCKGAP; tall = 0; } for (const [id, p] of b.pos) pos.set(id, { x: x + p.x, y: y + p.y }); x += b.w + BLOCKGAP; wide = Math.max(wide, x - BLOCKGAP); tall = Math.max(tall, b.h); }
+    return { w: wide, h: y + tall, pos };
+  }
+  // type: lr, td, radial, circle, grid, pack. Returns {w, h, pos: Map id -> {x, y}} counted from the top left corner
+  function shape(list, edges, o) {
+    if (!list.length) return { w: 0, h: 0, pos: new Map() };
+    const type = (o && o.type) || "pack";
+    return spaced(o && o.space, () => {
+      let b;
+      if (type === "grid") b = even(list, edges, o.columns);
+      else if (type === "circle") b = circle(list, edges, GAP);
+      else if (type === "pack") { const m = pack(list, edges), pos = new Map(); for (const [id, p] of m) pos.set(id, { x: p.x, y: p.y }); b = boxed(list, pos); }
+      else {
+        const groups = components(list, edges), linked = groups.filter((c) => c.length > 1), loose = [].concat(...groups.filter((c) => c.length === 1));
+        const blocks = linked.map((c) => (type === "radial" ? radial(c, edges, o.root, GAP) : tree(c, edges, type === "td")));
+        if (loose.length) blocks.push(even(loose, edges));
+        b = blocks.length === 1 ? blocks[0] : shelve(blocks);
+      }
+      for (const p of b.pos.values()) { p.x = Math.round(p.x); p.y = Math.round(p.y); }
+      return b;
+    });
+  }
+
+  const api = { smart: (n, e, o) => spaced(o && o.space, () => smart(n, e, o)), frame: (g, m, e, k) => spaced(k, () => frame(g, m, e)), pack, shape, route, pathD, stamp, PAD, HEAD };
   if (typeof window !== "undefined") window.__bsLayout = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();
