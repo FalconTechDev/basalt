@@ -171,15 +171,18 @@
     }
     const origin = { x: Math.min(...nodes.map((n) => n.x)), y: Math.min(...nodes.map((n) => n.y)) };
     const total = phone ? best.m.w : Math.max(best.m.w, ...[head, foot].map((band) => band.reduce((s, n) => s + Math.min(n.w, 420), 0) + BLOCKGAP * Math.max(0, band.length - 1)));
+    const bodyWidth = body.length ? Math.max(...body.map((n) => n.x + n.w)) - Math.min(...body.map((n) => n.x)) : 0;
     const placeBand = (band, y) => {
       if (!band.length) return 0;
       if (phone) { let at = 0; for (const n of reading(band)) { out.cards.set(n.id, { x: origin.x, y: origin.y + y + at, w: Math.round(total), h: n.h }); at += n.h + GAP; } return at - GAP + BANDGAP; }
       const list = reading(band), high = Math.max(...list.map((n) => n.h)), widest = list.slice().sort((a, b) => b.w - a.w)[0];
+      const keep = !!(opts && opts.keep), level = !keep || list.every((n) => high - n.h <= 12), wasAcross = widest.w >= 0.7 * bodyWidth;
       const others = list.filter((n) => n !== widest).reduce((s, n) => s + n.w, 0), rest = total - others - BLOCKGAP * (list.length - 1);
       // a banner (clearly the widest) takes what the others leave; otherwise the cards keep their widths, centred
-      const stretch = widest.w >= 600 && rest >= 600 && (list.length === 1 || widest.w >= 1.5 * Math.max(...list.filter((n) => n !== widest).map((n) => n.w)));
+      // when sizes are to be kept, only a header that already ran across the board keeps running across it
+      const stretch = (!keep || wasAcross) && widest.w >= 600 && rest >= 600 && (list.length === 1 || widest.w >= 1.5 * Math.max(...list.filter((n) => n !== widest).map((n) => n.w)));
       let x = stretch ? 0 : Math.max(0, (total - list.reduce((s, n) => s + n.w, 0) - BLOCKGAP * (list.length - 1)) / 2);
-      for (const n of list) { const w = stretch && n === widest ? rest : n.w; out.cards.set(n.id, { x: origin.x + x, y: origin.y + y, w, h: high }); x += w + BLOCKGAP; }
+      for (const n of list) { const w = stretch && n === widest ? rest : n.w; out.cards.set(n.id, { x: origin.x + x, y: origin.y + y, w, h: level ? high : n.h }); x += w + BLOCKGAP; }
       return high + BANDGAP;
     };
     let y = placeBand(head, 0);
@@ -427,9 +430,72 @@
     for (let i = 0; i < order.length; i += cols) { const row = order.slice(i, i + cols); let x = 0; row.forEach((n, k) => { pos.set(n.id, { x: x + (widths[k] - n.w) / 2, y }); x += widths[k] + COLGAP; }); y += Math.max(...row.map((n) => n.h)) + GAP; }
     return boxed(order, pos);
   }
+  // the tree seen from one card: along the arrows first, then whatever hangs on the rest; children in their present order
+  function spanning(comp, edges, rootId, down) {
+    const by = new Map(comp.map((n) => [n.id, n])), out = new Map(comp.map((n) => [n.id, []])), und = new Map(comp.map((n) => [n.id, []])), into = new Map(comp.map((n) => [n.id, 0]));
+    for (const e of edges) if (by.has(e.a) && by.has(e.b) && e.a !== e.b) { out.get(e.a).push(e.b); und.get(e.a).push(e.b); und.get(e.b).push(e.a); into.set(e.b, into.get(e.b) + 1); }
+    const busiest = (l) => l.slice().sort((a, b) => out.get(b.id).length - out.get(a.id).length || und.get(b.id).length - und.get(a.id).length)[0];
+    const root = by.has(rootId) ? rootId : (busiest(comp.filter((n) => !into.get(n.id))) || busiest(comp)).id;
+    const kids = new Map(comp.map((n) => [n.id, []])), seen = new Set([root]), q = [root];
+    const across = (id) => (down ? cx(by.get(id)) : cy(by.get(id)));
+    const take = (from, list) => { for (const t of list.filter((t) => !seen.has(t)).sort((a, b) => across(a) - across(b))) { if (seen.has(t)) continue; seen.add(t); kids.get(from).push(t); q.push(t); } };
+    for (let i = 0; i < q.length; i++) take(q[i], out.get(q[i]));
+    // cards that only point into the tree join it where they point
+    for (let i = 0; i < q.length; i++) take(q[i], und.get(q[i]));
+    return { root, kids, by };
+  }
+  // a tidy tree: each card beside the middle of its own children, no two subtrees ever overlap. grow: 1 right/down, -1 left/up
+  function grow(tree, ids, rootBox, down, dir, pos) {
+    const { kids, by } = tree, along = (n) => (down ? n.h : n.w), across = (n) => (down ? n.w : n.h);
+    const span = new Map(), depthOf = new Map(), order = [], stack = ids.map((id) => [id, 1]);
+    while (stack.length) { const [id, d] = stack.pop(); depthOf.set(id, d); order.push(id); for (const k of kids.get(id)) stack.push([k, d + 1]); }
+    for (let i = order.length - 1; i >= 0; i--) { const id = order[i], ks = kids.get(id); span.set(id, Math.max(across(by.get(id)), ks.reduce((a, k) => a + span.get(k), 0) + GAP * Math.max(0, ks.length - 1))); }
+    const wide = []; for (const id of order) wide[depthOf.get(id)] = Math.max(wide[depthOf.get(id)] || 0, along(by.get(id)));
+    const at = [0]; let edge = along(rootBox) / 2; for (let d = 1; d < wide.length; d++) { at[d] = edge + LAYERGAP + wide[d] / 2; edge = at[d] + wide[d] / 2; }
+    const total = ids.reduce((a, k) => a + span.get(k), 0) + GAP * Math.max(0, ids.length - 1);
+    const todo = []; let from = -total / 2; for (const id of ids) { todo.push([id, from]); from += span.get(id) + GAP; }
+    while (todo.length) {
+      const [id, start] = todo.pop(), n = by.get(id), mid = start + span.get(id) / 2, a = dir * at[depthOf.get(id)];
+      pos.set(id, down ? { x: mid - n.w / 2, y: a - n.h / 2 } : { x: a - n.w / 2, y: mid - n.h / 2 });
+      const ks = kids.get(id); let s0 = mid - (ks.reduce((t, k) => t + span.get(k), 0) + GAP * Math.max(0, ks.length - 1)) / 2;
+      for (const k of ks) { todo.push([k, s0]); s0 += span.get(k) + GAP; }
+    }
+    return total;
+  }
+  function rooted(comp, edges, rootId, down) {
+    const t = spanning(comp, edges, rootId, down), r = t.by.get(t.root), pos = new Map([[t.root, { x: -r.w / 2, y: -r.h / 2 }]]);
+    grow(t, t.kids.get(t.root), r, down, 1, pos);
+    return boxed(comp, pos);
+  }
+  // the map that grows both ways from its centre: the branches are dealt to the two sides so that both come out equally tall
+  function mind(comp, edges, rootId) {
+    const t = spanning(comp, edges, rootId, false), r = t.by.get(t.root), first = t.kids.get(t.root);
+    const weight = (id) => { const ks = t.kids.get(id); return ks.length ? Math.max(t.by.get(id).h, ks.reduce((a, k) => a + weight(k), 0) + GAP * (ks.length - 1)) : t.by.get(id).h; };
+    const all = first.reduce((a, k) => a + weight(k), 0), right = [], left = []; let got = 0;
+    for (const id of first) { const w = weight(id); if (got + w / 2 <= all / 2 || !right.length) { right.push(id); got += w; } else left.push(id); }
+    const pos = new Map([[t.root, { x: -r.w / 2, y: -r.h / 2 }]]);
+    grow(t, right, r, false, 1, pos); grow(t, left, r, false, -1, pos);
+    return boxed(comp, pos);
+  }
+  // what kind of board this is, so that the smart choice can say what it saw
+  function analyze(nodes, edges) {
+    const frames = nodes.filter((n) => n.group).length, cards = nodes.filter((n) => !n.group && !n.locked);
+    if (frames) return { kind: "frames" };
+    const groups = components(cards, edges), linked = groups.filter((c) => c.length > 1);
+    if (!linked.length) return { kind: "loose" };
+    const big = linked.slice().sort((a, b) => b.length - a.length)[0];
+    if (big.length < Math.max(3, cards.length * 0.6)) return { kind: "groups" };
+    const inside = new Set(big.map((n) => n.id)), links = edges.filter((e) => inside.has(e.a) && inside.has(e.b) && e.a !== e.b);
+    const pairs = new Set(links.map((e) => (e.a < e.b ? e.a + " " + e.b : e.b + " " + e.a))).size;
+    if (pairs > big.length - 1 + Math.floor(big.length * 0.15)) return { kind: "net" };
+    const t = spanning(big, links, "", false), most = Math.max(...Array.from(t.kids.values(), (k) => k.length));
+    if (most <= 1) return { kind: "chain" };
+    return { kind: t.kids.get(t.root).length >= 4 && big.length >= 9 ? "mind" : "tree", root: t.root };
+  }
+
   // blocks of unlinked groups side by side, in rows no wider than a screen shape allows
   function shelve(blocks) {
-    blocks.sort((a, b) => b.h * b.w - a.h * a.w);
+    blocks.sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0) || b.h * b.w - a.h * a.w);
     const area = blocks.reduce((s, b) => s + (b.w + BLOCKGAP) * (b.h + BLOCKGAP), 0), limit = Math.max(...blocks.map((b) => b.w), Math.sqrt(area * 1.8));
     const pos = new Map(); let x = 0, y = 0, tall = 0, wide = 0;
     for (const b of blocks) { if (x && x + b.w > limit) { x = 0; y += tall + BLOCKGAP; tall = 0; } for (const [id, p] of b.pos) pos.set(id, { x: x + p.x, y: y + p.y }); x += b.w + BLOCKGAP; wide = Math.max(wide, x - BLOCKGAP); tall = Math.max(tall, b.h); }
@@ -441,12 +507,16 @@
     const type = (o && o.type) || "pack";
     return spaced(o && o.space, () => {
       let b;
+      const main = o && o.root;
       if (type === "grid") b = even(list, edges, o.columns);
       else if (type === "circle") b = circle(list, edges, GAP);
       else if (type === "pack") { const m = pack(list, edges), pos = new Map(); for (const [id, p] of m) pos.set(id, { x: p.x, y: p.y }); b = boxed(list, pos); }
       else {
         const groups = components(list, edges), linked = groups.filter((c) => c.length > 1), loose = [].concat(...groups.filter((c) => c.length === 1));
-        const blocks = linked.map((c) => (type === "radial" ? radial(c, edges, o.root, GAP) : tree(c, edges, type === "td")));
+        const holds = (c) => !!main && c.some((n) => n.id === main);
+        // trees are drawn as trees; a web of many cross links is better in layers, unless a main card says where to start
+        const treeLike = (c) => { const ids = new Set(c.map((n) => n.id)); return new Set(edges.filter((e) => ids.has(e.a) && ids.has(e.b) && e.a !== e.b).map((e) => (e.a < e.b ? e.a + " " + e.b : e.b + " " + e.a))).size <= c.length - 1 + Math.floor(c.length * 0.15); };
+        const blocks = linked.map((c) => Object.assign(type === "radial" ? radial(c, edges, main, GAP) : type === "mind" ? mind(c, edges, holds(c) ? main : "") : holds(c) || treeLike(c) ? rooted(c, edges, holds(c) ? main : "", type === "td") : tree(c, edges, type === "td"), { first: holds(c) }));
         if (loose.length) blocks.push(even(loose, edges));
         b = blocks.length === 1 ? blocks[0] : shelve(blocks);
       }
@@ -523,7 +593,7 @@
   // a card's setting: "" none, "auto" or "1".."4", with "e" added for right angles
   const combOpts = (v) => { const m = /^(auto|[1-4])(e?)$/.exec(String(v || "")); return m ? { count: m[1] === "auto" ? 0 : +m[1], elbow: !!m[2] } : null; };
 
-  const api = { comb, combOpts, smart: (n, e, o) => spaced(o && o.space, () => smart(n, e, o)), frame: (g, m, e, k) => spaced(k, () => frame(g, m, e)), pack, shape, route, pathD, stamp, PAD, HEAD };
+  const api = { analyze, comb, combOpts, smart: (n, e, o) => spaced(o && o.space, () => smart(n, e, o)), frame: (g, m, e, k) => spaced(k, () => frame(g, m, e)), pack, shape, route, pathD, stamp, PAD, HEAD };
   if (typeof window !== "undefined") window.__bsLayout = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

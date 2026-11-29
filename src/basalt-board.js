@@ -946,13 +946,16 @@
       }
       putRoute(id, v, by) { const e = this.ye.get(id); if (!e) return; const A = by.get(e.get("a")), B = by.get(e.get("b")); if (e.get("sa")) e.delete("sa"); if (e.get("sb")) e.delete("sb"); if (v && A && B) { e.set("sa", v.sa); e.set("sb", v.sb); e.set("sh", ""); e.set("rt", v.points); e.set("rk", window.__bsLayout.stamp(A, B)); } else { e.delete("rt"); e.delete("rk"); } }
       // writes down a plan made by the layout panel: one step for undo, played as an animation
-      applyPlan(plan) {
+      applyPlan(plan, quiet) {
         if (this.ro) return; const by = new Map(plan.after.map((n) => [n.id, n]));
         if (!plan.pos.size && !plan.colors.size && !plan.edges.size) return;
+        // where every card stood before the first rebuild travels with it, so the next layout starts from there again
+        const was = plan.pos.size ? (window.__bsLayoutPanel && window.__bsLayoutPanel.originOf(this)) || new Map(Array.from(this.yn.entries(), ([id, m]) => [id, { x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h") }])) : null;
         this.animate(); this.um && this.um.stopCapturing();
         this.doc.transact(() => {
           for (const [id, q] of plan.pos) { const m = this.yn.get(id); if (!m) continue; m.set("x", q.x); m.set("y", q.y); if (m.get("group") || plan.widths || m.get("w") !== q.w) m.set("w", q.w); if (m.get("group")) { if (!m.get("fold")) m.set("h", q.h); } else if (!m.get("fold")) m.set("h", q.h); }
           for (const [id, f] of plan.members) { const m = this.yn.get(id); if (!m) continue; if (f) { if (m.get("frame") !== f) m.set("frame", f); } else if (m.get("frame")) m.delete("frame"); }
+          if (was) for (const [id, m] of this.yn.entries()) { const q = was.get(id); if (q) m.set("lo", [q.x, q.y, q.w, q.h, m.get("x"), m.get("y"), m.get("w"), m.get("h")].map(Math.round).join(",")); }
           for (const [id, c] of plan.colors) { const m = this.yn.get(id); if (m && (m.get("color") || "") !== c) m.set("color", c); }
           for (const [id, patch] of plan.edges) {
             const e = this.ye.get(id); if (!e) continue;
@@ -961,6 +964,7 @@
           }
         });
         const step = this.um && this.um.undoStack[this.um.undoStack.length - 1]; this.um && this.um.stopCapturing(); this.syncEdges(); this.fit(true);
+        if (quiet) return;
         const f = document.createDocumentFragment(); f.append("Раскладка применена. "); const b = document.createElement("button"); b.textContent = "Вернуть назад"; b.style.marginLeft = "8px"; f.append(b); const n = new api.Notice(f, 7000);
         b.onclick = () => { n.hide(); if (!this.um || this.um.undoStack[this.um.undoStack.length - 1] !== step) { new api.Notice("После раскладки были другие изменения: отмените их по Ctrl+Z"); return; } this.animate(); this.undo(); this.syncEdges(); this.fit(true); };
       }
@@ -1330,7 +1334,7 @@
       }
       // marks that depend on state outside the card: selection, search hits, focus mode, other people
       decor(id, e) {
-        const cl = e.el.classList; if (this.sel.has(id)) cl.add("is-sel"); if (this._hitSet && this._hitSet.has(id)) { cl.add("is-hit"); if (this._curHit === id) cl.add("is-cur"); } if (this._fo) { cl.toggle("is-dim", !this._fo.ids.has(id)); if (this._fo.path) cl.toggle("is-path", this._fo.ids.has(id)); }
+        const cl = e.el.classList; if (this.ym && this.ym.get("layoutMain") === id) cl.add("is-main"); if (this.sel.has(id)) cl.add("is-sel"); if (this._hitSet && this._hitSet.has(id)) { cl.add("is-hit"); if (this._curHit === id) cl.add("is-cur"); } if (this._fo) { cl.toggle("is-dim", !this._fo.ids.has(id)); if (this._fo.path) cl.toggle("is-path", this._fo.ids.has(id)); }
         const u = this._peerBy.get(id); if (u) this.decoPeer(e, u, id);
       }
       decoPeer(e, u, id) { e.el.style.setProperty("--peer", u.color); e.el.classList.add("has-peer"); if (!e.lite) { e.tag.textContent = u.name + (u.typing === id ? " печатает…" : ""); e.tag.style.background = u.color; } }
@@ -1391,33 +1395,27 @@
         this._outV = this._dataVer; return (this._out = { out, into });
       }
       branchKids(id) { const m = this.yn.get(id); return !!m && !m.get("group") && !!this.links().out.get(id); }
-      // everything that follows the folded card along the arrows, except what is also reached from somewhere else
+      // everything that follows a folded card along the arrows, to the very end
       branchHidden() {
         const key = this._dataVer + "|" + (this._brVer || 0); if (this._brKey === key) return this._brMap; const hidden = new Map(); this._brKey = key; this._brMap = hidden;
         if (!this.yn || !this.ye) return hidden; const roots = []; this.yn.forEach((m, id) => { if (this.brFolded(m)) roots.push(id); }); if (!roots.length) return hidden;
-        const { out, into } = this.links(); roots.sort();
+        const { out } = this.links(); roots.sort();
         for (const root of roots) {
+          // a folded card that is itself hidden adds nothing: this also keeps two cards in a ring from hiding each other for good
           if (hidden.has(root)) continue;
-          const down = new Set(), q = [root]; for (let i = 0; i < q.length; i++) for (const t of out.get(q[i]) || []) if (t !== root && !down.has(t)) { down.add(t); q.push(t); }
-          const held = [], kept = new Set();
-          for (const id of down) if ((into.get(id) || []).some((f) => f !== root && !down.has(f) && !hidden.has(f))) { kept.add(id); held.push(id); }
-          for (let i = 0; i < held.length; i++) { if (this.brFolded(this.yn.get(held[i]))) continue; for (const t of out.get(held[i]) || []) if (down.has(t) && !kept.has(t)) { kept.add(t); held.push(t); } }
-          for (const id of down) if (!kept.has(id) && !hidden.has(id)) hidden.set(id, root);
+          const seen = new Set([root]), q = [root]; for (let n = 0; n < q.length; n++) for (const t of out.get(q[n]) || []) if (!seen.has(t)) { seen.add(t); q.push(t); if (!hidden.has(t)) hidden.set(t, root); }
         }
         // a card hidden under a card that got hidden later belongs to the outer one
-        for (const [id, r] of hidden) { let top = r; for (let i = 0; i < 12 && hidden.has(top); i++) top = hidden.get(top); if (top !== r) hidden.set(id, top); }
+        for (const [id, r] of hidden) { let top = r; for (let n = 0; n < 64 && hidden.has(top); n++) top = hidden.get(top); if (top !== r) hidden.set(id, top); }
         return hidden;
       }
-      // what folding this card would take away right now (a card reached from elsewhere stays), nearest first, with its depth
+      // what folding this card would take away right now: everything after it, nearest first, with its depth
       branchWould(root) {
         const key = this._dataVer + "|" + (this._brVer || 0); if (this._bwKey !== key) { this._bwKey = key; this._bw = new Map(); }
         let res = this._bw.get(root); if (res) return res;
-        const { out, into } = this.links(), already = this.branchHidden(), depth = new Map([[root, 0]]), q = [root];
+        const { out } = this.links(), already = this.branchHidden(), depth = new Map([[root, 0]]), q = [root];
         for (let i = 0; i < q.length; i++) for (const t of out.get(q[i]) || []) if (!depth.has(t)) { depth.set(t, depth.get(q[i]) + 1); q.push(t); }
-        const down = new Set(q.slice(1)), elsewhere = (f) => f !== root && !down.has(f) && (!already.has(f) || already.get(f) === root);
-        const kept = new Set(), held = []; for (const id of down) if ((into.get(id) || []).some(elsewhere)) { kept.add(id); held.push(id); }
-        for (let i = 0; i < held.length; i++) { if (this.brFolded(this.yn.get(held[i]))) continue; for (const t of out.get(held[i]) || []) if (down.has(t) && !kept.has(t)) { kept.add(t); held.push(t); } }
-        res = new Map(); for (const id of q.slice(1)) if (!kept.has(id) && (!already.has(id) || already.get(id) === root)) res.set(id, depth.get(id));
+        res = new Map(); for (const id of q.slice(1)) if (!already.has(id) || already.get(id) === root) res.set(id, depth.get(id));
         this._bw.set(root, res); return res;
       }
       cardTitle(id) { const m = this.yn.get(id), t = String((m && m.get("text")) || "").split("\n").map((q) => q.replace(/^[#>\-*\s]+/, "").replace(/\*\*|`|\[\[|\]\]/g, "").trim()).find(Boolean); return t || (m && m.get("img") ? "Картинка" : "Пустая карточка"); }
@@ -1673,6 +1671,8 @@
         const ec = m.get("ec") || ""; for (const el of [e.trunk, e.knot]) { if (ec) el.style.setProperty("--ec", ec); else el.style.removeProperty("--ec"); }
       }
       outCount(id) { return (this.links().out.get(id) || []).length; }
+      markMain() { const main = this.ym && this.ym.get("layoutMain"); for (const [id, e] of this.els) e.el.classList.toggle("is-main", id === main); }
+      setMain(id) { if (this.ro || !this.ym) return; if (id) this.ym.set("layoutMain", id); else this.ym.delete("layoutMain"); this.markMain(); this.queueSave(); new api.Notice(id ? "Раскладка будет строиться от этой карточки" : "Главная карточка снята"); }
       setComb(ids, value) {
         if (this.ro) return; const list = ids.filter((i) => { const m = this.yn.get(i); return m && !m.get("group") && (m.get("comb") || "") !== value; }); if (!list.length) return;
         this.um && this.um.stopCapturing(); this.doc.transact(() => { for (const id of list) { const m = this.yn.get(id); if (value) m.set("comb", value); else m.delete("comb"); } }); this.um && this.um.stopCapturing();
@@ -1689,15 +1689,19 @@
         }
       }
       combMenu(at, ids) {
-        const mn = new api.Menu(), values = new Set(ids.map((i) => this.yn.get(i).get("comb") || "")), cur = values.size === 1 ? Array.from(values)[0] : null, elbow = !!cur && cur.endsWith("e"), base = cur ? cur.replace(/e$/, "") : "";
-        const check = (text, icon, on, value) => mn.addItem((i) => i.setTitle(text).setIcon(icon).setChecked(on).onClick(() => this.setComb(ids, value)));
-        const tail = elbow ? "e" : "";
-        check("Пучки по направлениям", "lucide-wand-sparkles", base === "auto", "auto" + tail);
-        for (const [v, text] of [["1", "В один пучок"], ["2", "В два пучка"], ["3", "В три пучка"], ["4", "В четыре пучка"]]) check(text, "lucide-git-merge", base === v, v + tail);
-        mn.addSeparator(); check("Развилки плавные", "lucide-spline", !!base && !elbow, base || "auto"); check("Развилки под прямым углом", "lucide-corner-down-right", elbow, (base || "auto") + "e");
-        if (cur !== "") { mn.addSeparator(); mn.addItem((i) => i.setTitle("Расплести").setIcon("lucide-undo-2").onClick(() => this.setComb(ids, ""))); }
-        mn.showAtMouseEvent(at);
+        this.combClose(); const P = window.__bsLayoutPanel; if (!P) return;
+        const el = this.contentEl.createDiv({ cls: "osb-combpop" });
+        for (const t of ["pointerdown", "dblclick", "wheel", "contextmenu", "click"]) el.addEventListener(t, (ev) => ev.stopPropagation());
+        el.createDiv({ cls: "osb-combpop-h", text: ids.length > 1 ? "Стрелки выбранных карточек" : "Стрелки этой карточки" });
+        P.bundleChooser(el, () => { const v = new Set(ids.map((i) => (this.yn.get(i) && this.yn.get(i).get("comb")) || "")); return v.size === 1 ? Array.from(v)[0] : null; }, (value) => this.setComb(ids, value));
+        const box = this.contentEl.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, x = (at && at.clientX) || box.left + box.width / 2, y = (at && at.clientY) || box.top + 120;
+        el.style.left = Math.max(8, Math.min(box.width - w - 8, x - box.left - w / 2)) + "px"; el.style.top = (y - box.top + 22 + h > box.height ? Math.max(8, y - box.top - h - 18) : y - box.top + 22) + "px";
+        const outside = (ev) => { if (!el.contains(ev.target)) this.combClose(); }, key = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); this.combClose(); } };
+        setTimeout(() => { if (this._cp && this._cp.el === el) { document.addEventListener("pointerdown", outside, true); window.addEventListener("keydown", key, true); } }, 0);
+        this._cp = { el, off: () => { document.removeEventListener("pointerdown", outside, true); window.removeEventListener("keydown", key, true); } };
+        this.register(() => this.combClose());
       }
+      combClose() { const p = this._cp; if (!p) return; this._cp = null; p.off(); p.el.remove(); }
       // every card with a real fan of arrows is combed at once, or all are loosened
       combAll(on) {
         if (this.ro) return; const ids = []; this.yn.forEach((m, id) => { if (!m.get("group") && (on ? this.outCount(id) >= 3 : m.get("comb"))) ids.push(id); });
@@ -1811,6 +1815,7 @@
             { const gm = this.yn.get(id); if (gm && gm.get("group")) { const f = this.foldedM(gm); it(f ? "Развернуть рамку" : "Свернуть рамку", f ? "lucide-chevron-down" : "lucide-chevron-right", () => this.foldFrames([id], !f)); } }
             { const list = Array.from(this.sel).filter((i) => this.branchKids(i)); if (list.length) { const f = list.every((i) => this.brFolded(this.yn.get(i))); it(f ? "Развернуть ветку" : "Свернуть ветку (всё, что идёт от карточки)", f ? "lucide-unfold-vertical" : "lucide-fold-vertical", () => this.setBranch(list, !f)); } }
             { const fans = Array.from(this.sel).filter((i) => this.yn.get(i) && !this.yn.get(i).get("group") && this.outCount(i) >= 2); if (fans.length && !this.ro) it("Причесать стрелки…", "lucide-git-merge", () => this.combMenu(e, fans)); }
+            { const gm = this.yn.get(id); if (gm && !gm.get("group") && !this.ro) { const isMain = this.ym && this.ym.get("layoutMain") === id; it(isMain ? "Больше не главная для раскладки" : "Сделать главной для раскладки", "lucide-star", () => this.setMain(isMain ? "" : id)); } }
             it("Дублировать", "lucide-copy", () => { for (const s of Array.from(this.sel)) { const n = this.yn.get(s); if (n) this.addCard(n.get("x") + 30, n.get("y") + 30, n.get("text").toString()); } });
             it("Экспорт выделенного…", "lucide-image-down", () => this.exportDialog()); { const fm = this.yn.get(id); if (fm && fm.get("frame")) it("Убрать из рамки", "lucide-square-dashed", () => { this.doc.transact(() => { for (const s2 of this.sel) { const mm = this.yn.get(s2); if (mm) mm.delete("frame"); } }); }); } it("Связи выделенных: изогнуть", "lucide-spline", () => this.styleLinksOf(Array.from(this.sel), { sh: "" })); it("Связи выделенных: выпрямить", "lucide-slash", () => this.styleLinksOf(Array.from(this.sel), { sh: "straight" })); it("Рамка вокруг выделенных", "lucide-frame", () => this.groupSel()); it("Копировать текст", "lucide-clipboard", () => { const n = this.yn.get(id); if (n) navigator.clipboard.writeText(n.get("text").toString()).catch(() => {}); });
             it("На передний план", "lucide-bring-to-front", () => { const n = this.yn.get(id), e2 = this.els.get(id); if (e2) this.cards.appendChild(e2.el); });
