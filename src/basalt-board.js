@@ -905,9 +905,25 @@
       }
       layoutMenu(e) {
         const mn = new api.Menu(), it = (t, ic, fn) => mn.addItem((i) => i.setTitle(t).setIcon(ic).onClick(fn)), ids = this.sel.size > 1 ? Array.from(this.sel) : null, sc = ids ? " (выделенные)" : "";
-        it("Умная раскладка" + sc, "lucide-wand-sparkles", () => this.layout("auto", ids)); mn.addSeparator(); it("Дерево слева направо", "lucide-git-fork", () => this.layout("lr", ids)); it("Дерево сверху вниз", "lucide-git-branch", () => this.layout("td", ids)); it("Радиально", "lucide-orbit", () => this.layout("radial", ids)); it("Силовая раскладка", "lucide-network", () => this.layout("force", ids));
+        it("Умная раскладка" + sc, "lucide-wand-sparkles", () => (ids ? this.layout("auto", ids) : this.smartLayout())); mn.addSeparator(); it("Дерево слева направо", "lucide-git-fork", () => this.layout("lr", ids)); it("Дерево сверху вниз", "lucide-git-branch", () => this.layout("td", ids)); it("Радиально", "lucide-orbit", () => this.layout("radial", ids)); it("Силовая раскладка", "lucide-network", () => this.layout("force", ids));
         mn.addSeparator(); it("По типам карточек" + sc, "lucide-tags", () => this.layoutTyped({ dir: "lr", levels: this.typesList().map((q) => [q.n]), gap: "normal", order: "links" }, ids)); for (const pr of this.presetsList()) it(pr.name + sc, "lucide-layout-template", () => this.layoutTyped(pr, ids));
         it("Свои пресеты раскладки…", "lucide-sliders-horizontal", () => this.presetsDialog()); mn.addSeparator(); if (this._prevPos) it("Вернуть прежнее расположение", "lucide-undo-2", () => this.restorePos()); it("По сетке" + sc, "lucide-grid-3x3", () => this.tidy("grid", ids)); it("Расставить блоками" + sc, "lucide-layout-grid", () => this.tidy("cells", ids)); mn.showAtMouseEvent(e);
+      }
+      // the whole board laid out anew, frames kept whole (src/basalt-layout.js)
+      smartLayout() {
+        if (this.ro || !window.__bsLayout) return;
+        const nodes = []; this.yn.forEach((m, id) => nodes.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: this.effH(m), group: !!m.get("group"), frame: m.get("frame") || "", locked: !!m.get("locked"), title: m.get("group") && m.get("text") ? m.get("text").toString() : "" }));
+        if (nodes.length < 2) return;
+        const edges = Array.from(this.ye.values(), (e) => ({ a: e.get("a"), b: e.get("b") })), r = window.__bsLayout.smart(nodes, edges), moved = Array.from(r.cards.keys()).concat(Array.from(r.frames.keys()));
+        if (!moved.length) return;
+        this.keepPos(moved); this.um && this.um.stopCapturing();
+        this.doc.transact(() => {
+          for (const [id, q] of r.frames) { const m = this.yn.get(id); if (m) for (const k of ["x", "y", "w", "h"]) m.set(k, q[k]); }
+          for (const [id, q] of r.cards) { const m = this.yn.get(id); if (!m) continue; m.set("x", q.x); m.set("y", q.y); if (q.w) m.set("w", q.w); if (q.h && !m.get("fold")) m.set("h", q.h); const f = r.members.get(id); if (f) m.set("frame", f); else if (m.get("frame")) m.delete("frame"); }
+          // links pick their sides again from where the cards are now
+          for (const e of this.ye.values()) { if (e.get("sa")) e.delete("sa"); if (e.get("sb")) e.delete("sb"); }
+        });
+        this.um && this.um.stopCapturing(); this.syncEdges(); this.fit(); this.toastUndo("Карточки расставлены.");
       }
       layoutTyped(pr, ids) {
         if (this.ro) return; ids = (ids && ids.length ? ids : Array.from(this.yn.keys())).filter((i) => this.yn.get(i) && !this.yn.get(i).get("locked") && !this.yn.get(i).get("group")); if (ids.length < 2) return; if (!ids.some((i) => this.yn.get(i).get("kind"))) { new api.Notice("У карточек нет типов. Выделите карточки и поставьте тип кнопкой с ярлыком."); return; } this.keepPos(ids); this.um && this.um.stopCapturing();
