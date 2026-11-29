@@ -1217,33 +1217,50 @@
       }
       animEnd() { const a = this._an; if (!a) return; this._an = null; cancelAnimationFrame(a.raf); clearTimeout(a.guard); for (const [id, t] of a.list) { this.putGeo(id, t.to); const e = this.els.get(id); if (e) e.el.style.opacity = ""; } for (const el of a.ghosts) el.remove(); this.redrawLinksOf(a.list.keys()); }
       playFrom(before) {
-        const list = new Map(), vanish = [], shown = (id) => !this.hidIn(id);
-        const fromRect = (id, own) => { const up = this.rep(id), b = before.cards.get(up) || own; return { x: b.x + b.w / 2 - own.w * 0.3, y: b.y + b.h / 2 - own.h * 0.3, w: own.w * 0.6, h: own.h * 0.6 }; };
+        const list = new Map(), vanish = [], shown = (id) => !this.hidIn(id), { into, out } = this.links();
+        // where hidden cards go and come from: the tab of a folded card, the header of a folded frame
+        const mouth = (q) => ({ x: q.x + q.w - Math.min(52, q.w / 2), y: q.y + q.h });
+        const depthFrom = (root) => { const d = new Map([[root, 0]]), queue = [root]; for (let i = 0; i < queue.length; i++) for (const t of out.get(queue[i]) || []) if (!d.has(t)) { d.set(t, d.get(queue[i]) + 1); queue.push(t); } return d; };
+        const depths = new Map(), depthOf = (root, id) => { let d = depths.get(root); if (!d) depths.set(root, (d = depthFrom(root))); return Math.max(1, d.get(id) || 1); };
+        const WAVE = 70;
         for (const [id, e] of this.els) {
           const g = this.geo.get(id); if (!g || !shown(id)) continue; const to = { x: g.x, y: g.y, w: g.w, h: g.h }, was = before.cards.get(id);
-          if (was) { if (was.x !== to.x || was.y !== to.y || was.w !== to.w || was.h !== to.h) list.set(id, { from: was, to }); }
-          else { // it came out of hiding: it flies out of whatever held it
-            let holder = null; for (let up = id, i = 0; i < 12 && !holder; i++) { const f = this.yn.get(up) && this.yn.get(up).get("frame"); if (f && before.cards.has(f)) holder = before.cards.get(f); else { const from = (this.links().into.get(up) || []).find((q) => before.cards.has(q)); if (from) holder = before.cards.get(from); else { const next = (this.links().into.get(up) || [])[0]; if (!next) break; up = next; } } }
-            if (holder) list.set(id, { from: { x: holder.x + holder.w / 2 - to.w * 0.3, y: holder.y + Math.min(holder.h, 60) / 2 - to.h * 0.3, w: to.w * 0.6, h: to.h * 0.6 }, to, fade: true });
-          }
+          if (was) { if (was.x !== to.x || was.y !== to.y || was.w !== to.w || was.h !== to.h) list.set(id, { from: was, to, delay: 0 }); continue; }
+          // it came out of hiding: from the nearest card or frame above it that was in sight all along
+          const frame = this.yn.get(id) && this.yn.get(id).get("frame"); let start = null, holder = null;
+          const queue = [id], seen = new Set(queue);
+          for (let i = 0; i < queue.length && !holder; i++) for (const f of into.get(queue[i]) || []) { if (before.cards.has(f) && shown(f)) { holder = f; break; } if (!seen.has(f)) { seen.add(f); queue.push(f); } }
+          if (holder) { const h = before.cards.get(holder), at = mouth(h); start = { at, delay: Math.min(6, depthOf(holder, id) - 1) * WAVE }; }
+          else if (frame && before.cards.has(frame)) { const h = before.cards.get(frame); start = { at: { x: h.x + h.w / 2, y: h.y + 26 }, delay: 0 }; }
+          if (start) list.set(id, { from: { x: start.at.x - to.w * 0.2, y: start.at.y - to.h * 0.2, w: to.w * 0.4, h: to.h * 0.4 }, to, fade: true, delay: start.delay });
         }
         for (const [id, was] of before.cards) if (this.yn.get(id) && !shown(id) && before.ghosts.has(id)) vanish.push([id, was]);
         if (!list.size && !vanish.length) return; if (list.size + vanish.length > 400) return;
-        const ghosts = [];
-        for (const [id, was] of vanish) {
-          const up = this.rep(id), g = this.geo.get(up), el = before.ghosts.get(id).cloneNode(true); el.removeAttribute("data-id"); el.classList.add("osb-fading"); el.classList.remove("is-sel"); el.style.display = ""; el.style.left = was.x + "px"; el.style.top = was.y + "px"; el.style.width = was.w + "px"; el.style.height = was.h + "px"; this.cards.appendChild(el); ghosts.push(el);
-          const tx = g ? g.x + g.w / 2 - was.x - was.w / 2 : 0, ty = g ? g.y + Math.min(g.h, 60) / 2 - was.y - was.h / 2 : 0;
-          el.animate([{ transform: "translate(0px, 0px) scale(1)", opacity: 1 }, { transform: "translate(" + tx + "px, " + ty + "px) scale(.35)", opacity: 0 }], { duration: 360, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" });
+        const ghosts = [], gone = vanish.map(([id, was]) => { const up = this.rep(id); const g = this.geo.get(up); return { id, was, up, g, depth: g && !g.grp ? depthOf(up, id) : 1 }; });
+        const deepest = Math.min(6, Math.max(1, ...gone.map((q) => q.depth)));
+        for (const q of gone) {
+          const el = before.ghosts.get(q.id).cloneNode(true), was = q.was; el.removeAttribute("data-id"); el.classList.add("osb-fading"); el.classList.remove("is-sel", "is-willhide"); el.style.display = ""; el.style.left = was.x + "px"; el.style.top = was.y + "px"; el.style.width = was.w + "px"; el.style.height = was.h + "px"; this.cards.appendChild(el); ghosts.push(el);
+          const at = q.g ? (q.g.grp ? { x: q.g.x + q.g.w / 2, y: q.g.y + 26 } : mouth(q.g)) : { x: was.x, y: was.y }, tx = at.x - was.x - was.w / 2, ty = at.y - was.y - was.h / 2;
+          // the farthest leave first, so the branch is drawn in toward its root
+          el.animate([{ transform: "translate(0px, 0px) scale(1)", opacity: 1 }, { opacity: 0.85, offset: 0.45 }, { transform: "translate(" + tx + "px, " + ty + "px) scale(.08)", opacity: 0 }], { duration: 380, delay: Math.max(0, deepest - q.depth) * 45, easing: "cubic-bezier(.55, 0, .25, 1)", fill: "both" });
         }
-        for (const [eid, r] of this.edgeEls) if (!before.links.has(eid) && r.g.style.display !== "none") r.g.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 560 });
-        const a = this._an = { list, ghosts, raf: 0, guard: 0, t0: performance.now() }, ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2), DUR = 460;
+        // links that appear draw themselves from their start, after the card they lead from
+        for (const [eid, r] of this.edgeEls) {
+          if (before.links.has(eid) || r.g.style.display === "none") continue; const d = this.eg.get(eid), delay = d && list.has(d.b) ? list.get(d.b).delay : 0, ln = r.ln;
+          if (ln.style.strokeDasharray) { r.g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, delay: delay + 200, fill: "backwards" }); continue; }
+          ln.setAttribute("pathLength", "1"); const a1 = ln.animate([{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], { duration: 420, delay: delay + 140, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "backwards" });
+          r.g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: delay + 140, fill: "backwards" });
+          const done = () => ln.removeAttribute("pathLength"); a1.onfinish = done; a1.oncancel = done; setTimeout(done, delay + 900);
+        }
+        const last = Math.max(0, ...Array.from(list.values(), (q) => q.delay));
+        const a = this._an = { list, ghosts, raf: 0, guard: 0, t0: performance.now() }, ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2), out3 = (t) => 1 - Math.pow(1 - t, 3), DUR = 460, TOTAL = DUR + last;
         const step = (now) => {
-          if (this._an !== a) return; const t = Math.min(1, Math.max(0, (now - a.t0) / DUR)), k = ease(t);
-          for (const [id, q] of a.list) { this.putGeo(id, { x: q.from.x + (q.to.x - q.from.x) * k, y: q.from.y + (q.to.y - q.from.y) * k, w: q.from.w + (q.to.w - q.from.w) * k, h: q.from.h + (q.to.h - q.from.h) * k }); if (q.fade) { const e = this.els.get(id); if (e) e.el.style.opacity = String(k); } }
+          if (this._an !== a) return; const passed = Math.max(0, now - a.t0);
+          for (const [id, q] of a.list) { const t = Math.min(1, Math.max(0, (passed - q.delay) / DUR)), k = q.fade ? out3(t) : ease(t); this.putGeo(id, { x: q.from.x + (q.to.x - q.from.x) * k, y: q.from.y + (q.to.y - q.from.y) * k, w: q.from.w + (q.to.w - q.from.w) * k, h: q.from.h + (q.to.h - q.from.h) * k }); if (q.fade) { const e = this.els.get(id); if (e) e.el.style.opacity = String(Math.min(1, t * 1.8)); } }
           this.redrawLinksOf(a.list.keys());
-          if (t < 1) a.raf = requestAnimationFrame(step); else this.animEnd();
+          if (passed < TOTAL) a.raf = requestAnimationFrame(step); else this.animEnd();
         };
-        a.guard = setTimeout(() => this.animEnd(), DUR + 700); step(a.t0); this._an && (a.raf = requestAnimationFrame(step));
+        a.guard = setTimeout(() => this.animEnd(), TOTAL + 700); step(a.t0); this._an && (a.raf = requestAnimationFrame(step));
       }
       // moves the view there smoothly
       camTo(to) {
@@ -1385,12 +1402,92 @@
         for (const [id, r] of hidden) { let top = r; for (let i = 0; i < 12 && hidden.has(top); i++) top = hidden.get(top); if (top !== r) hidden.set(id, top); }
         return hidden;
       }
-      setBranch(ids, on) {
-        const list = ids.filter((i) => { const m = this.yn.get(i); return m && this.branchKids(i) && this.brFolded(m) !== on; }); if (!list.length) return;
+      // what folding this card would take away right now (a card reached from elsewhere stays), nearest first, with its depth
+      branchWould(root) {
+        const key = this._dataVer + "|" + (this._brVer || 0); if (this._bwKey !== key) { this._bwKey = key; this._bw = new Map(); }
+        let res = this._bw.get(root); if (res) return res;
+        const { out, into } = this.links(), already = this.branchHidden(), depth = new Map([[root, 0]]), q = [root];
+        for (let i = 0; i < q.length; i++) for (const t of out.get(q[i]) || []) if (!depth.has(t)) { depth.set(t, depth.get(q[i]) + 1); q.push(t); }
+        const down = new Set(q.slice(1)), elsewhere = (f) => f !== root && !down.has(f) && (!already.has(f) || already.get(f) === root);
+        const kept = new Set(), held = []; for (const id of down) if ((into.get(id) || []).some(elsewhere)) { kept.add(id); held.push(id); }
+        for (let i = 0; i < held.length; i++) { if (this.brFolded(this.yn.get(held[i]))) continue; for (const t of out.get(held[i]) || []) if (down.has(t) && !kept.has(t)) { kept.add(t); held.push(t); } }
+        res = new Map(); for (const id of q.slice(1)) if (!kept.has(id) && (!already.has(id) || already.get(id) === root)) res.set(id, depth.get(id));
+        this._bw.set(root, res); return res;
+      }
+      cardTitle(id) { const m = this.yn.get(id), t = String((m && m.get("text")) || "").split("\n").map((q) => q.replace(/^[#>\-*\s]+/, "").replace(/\*\*|`|\[\[|\]\]/g, "").trim()).find(Boolean); return t || (m && m.get("img") ? "Картинка" : "Пустая карточка"); }
+      // up to four different colours of what is inside, for the little dots
+      colorsOf(ids) { const seen = []; for (const id of ids) { const m = this.yn.get(id), c = (m && m.get("color")) || "var(--text-faint)"; if (!seen.includes(c)) seen.push(c); if (seen.length === 4) break; } return seen; }
+      // the tab on the card's lower edge: folds everything that follows the card; folded, it says how much is inside
+      branchButton(id, m, e) {
+        const has = !m.get("group") && !!this.links().out.get(id);
+        const on = has && this.brFolded(m), inside = has ? Array.from(this.branchWould(id).keys()) : [];
+        if (e.el.classList.contains("is-cut") !== (on && inside.length > 0)) e.el.classList.toggle("is-cut", on && inside.length > 0);
+        if (!has || (!on && !inside.length)) { if (e.brb) { e.brb.remove(); e.brb = null; } return; }
+        if (!e.brb || e.brb.parentNode !== e.el) {
+          const b = e.el.createDiv({ cls: "osb-br", attr: { role: "button", tabindex: "0" } }); e.brb = b; b._on = null;
+          b.createSpan({ cls: "osb-br-dots" }); b.createSpan({ cls: "osb-br-n" }); b.createSpan({ cls: "osb-br-label" }); b.createSpan({ cls: "osb-br-i" }); api.setIcon(b.lastChild, "lucide-chevron-down");
+          b.addEventListener("pointerdown", (ev) => { if (ev.button === 0) ev.stopPropagation(); }); b.addEventListener("dblclick", (ev) => ev.stopPropagation());
+          const act = (ev) => { ev.stopPropagation(); const mm = this.yn.get(id); if (!mm) return; this.peekClose(); this.willHide(null); if (this.brFolded(mm) && ev.shiftKey) this.openLevel(id); else this.setBranch([id], !this.brFolded(mm)); };
+          b.addEventListener("click", act); b.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); act(ev); } });
+          b.addEventListener("pointerenter", () => { const mm = this.yn.get(id); if (!mm || this.drag) return; if (this.brFolded(mm)) this.peekSoon(id, b); else this.willHide(id); });
+          b.addEventListener("pointerleave", () => { this.willHide(null); this.peekLeave(); });
+        }
+        const b = e.brb, sig = (on ? "+" : "-") + inside.length + "|" + (on ? this.colorsOf(inside).join() : "");
+        if (b._on !== sig) {
+          b._on = sig; const [dots, num, label] = b.children; dots.empty(); if (on) for (const c of this.colorsOf(inside)) dots.createSpan().style.background = c;
+          num.textContent = String(inside.length); label.textContent = on ? "показать" : "свернуть"; b.classList.toggle("is-on", on);
+          b.setAttribute("aria-label", on ? "Показать скрытые карточки: " + inside.length : "Свернуть всё, что идёт от этой карточки: " + inside.length); b.setAttribute("aria-expanded", String(!on));
+        }
+      }
+      // pointing at an open tab lights up exactly what a click would take away
+      willHide(root) {
+        for (const el of this._wh || []) el.classList.remove("is-willhide"); this._wh = []; if (this.root) this.root.classList.toggle("has-willhide", !!root);
+        if (!root) return; const set = this.branchWould(root); const add = (el) => { el.classList.add("is-willhide"); this._wh.push(el); };
+        for (const id of set.keys()) { const e = this.els.get(id); if (e) add(e.el); }
+        for (const [eid, r] of this.edgeEls) { const d = this.eg.get(eid); if (d && (set.has(d.a) || set.has(d.b))) add(r.g); }
+      }
+      // pointing at a folded tab shows what is inside, without opening it
+      peekSoon(id, btn) { clearTimeout(this._peekT); if (this._peek && this._peek.id === id) return; this._peekT = setTimeout(() => { if (btn.isConnected) this.peekOpen(id, btn); }, 320); }
+      peekLeave() { clearTimeout(this._peekT); if (this._peek) this._peekT = setTimeout(() => this.peekClose(), 260); }
+      peekClose() { clearTimeout(this._peekT); if (this._peek) { this._peek.el.remove(); this._peek = null; } }
+      peekOpen(id, btn) {
+        this.peekClose(); const inside = Array.from(this.branchWould(id)); if (!inside.length) return;
+        const el = this.contentEl.createDiv({ cls: "osb-peek" }); this._peek = { el, id };
+        for (const t of ["pointerdown", "dblclick", "wheel", "contextmenu", "click"]) el.addEventListener(t, (ev) => ev.stopPropagation());
+        el.addEventListener("pointerenter", () => clearTimeout(this._peekT)); el.addEventListener("pointerleave", () => this.peekLeave());
+        el.createDiv({ cls: "osb-peek-h", text: "Скрыто карточек: " + inside.length });
+        const list = el.createDiv({ cls: "osb-peek-l" });
+        for (const [cid, depth] of inside.slice(0, 40)) {
+          const row = list.createEl("button", { cls: "osb-peek-r" }); row.style.paddingLeft = 8 + Math.min(depth - 1, 4) * 12 + "px";
+          row.createSpan({ cls: "osb-peek-d" }).style.background = this.yn.get(cid).get("color") || "var(--text-faint)"; row.createSpan({ cls: "osb-peek-t", text: this.cardTitle(cid) });
+          row.onclick = () => { this.peekClose(); this.openTo(id, cid); };
+        }
+        if (inside.length > 40) list.createDiv({ cls: "osb-peek-more", text: "и ещё " + (inside.length - 40) });
+        const foot = el.createDiv({ cls: "osb-peek-f" });
+        if (inside.some(([, d]) => d > 1)) foot.createEl("button", { text: "Следующий уровень", attr: { title: "Shift + щелчок по значку" } }).onclick = () => { this.peekClose(); this.openLevel(id); };
+        foot.createEl("button", { text: "Раскрыть всё", cls: "mod-cta" }).onclick = () => { this.peekClose(); this.openAll(id); };
+        const r = btn.getBoundingClientRect(), c = this.contentEl.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+        const below = r.bottom - c.top + 8, top = below + h > c.height - 8 ? Math.max(8, r.top - c.top - h - 8) : below;
+        el.style.left = Math.max(8, Math.min(c.width - w - 8, r.right - c.left - w + 18)) + "px"; el.style.top = top + "px";
+      }
+      // several cards folded or unfolded as one change: one movement, one step of undo
+      setBranches(changes) {
+        const list = Array.from(changes).filter(([i, on]) => { const m = this.yn.get(i); return m && this.brFolded(m) !== on && (!on || this.branchKids(i)); }); if (!list.length) return;
         this.animate();
-        if (this.ro) { this._lbr = this._lbr || new WeakMap(); for (const id of list) this._lbr.set(this.yn.get(id), on); }
-        else { this.um && this.um.stopCapturing(); this.doc.transact(() => { for (const id of list) { const m = this.yn.get(id); if (on) m.set("br", true); else m.delete("br"); } }); this.um && this.um.stopCapturing(); }
+        if (this.ro) { this._lbr = this._lbr || new WeakMap(); for (const [id, on] of list) this._lbr.set(this.yn.get(id), on); }
+        else { this.um && this.um.stopCapturing(); this.doc.transact(() => { for (const [id, on] of list) { const m = this.yn.get(id); if (on) m.set("br", true); else m.delete("br"); } }); this.um && this.um.stopCapturing(); }
         this._brVer = (this._brVer || 0) + 1; this.dropHiddenSel(); this.refold();
+      }
+      setBranch(ids, on) { this.setBranches(ids.map((i) => [i, on])); }
+      // one step in: the next cards appear, each still holding its own branch folded
+      openLevel(id) { const ch = [[id, false]]; for (const k of this.links().out.get(id) || []) if (this.branchKids(k)) ch.push([k, true]); this.setBranches(ch); }
+      openAll(id) { const ch = [[id, false]]; for (const k of this.branchWould(id).keys()) ch.push([k, false]); this.setBranches(ch); }
+      // opens just enough to bring one hidden card into sight, then goes to it
+      openTo(root, target) {
+        const { into } = this.links(), inside = this.branchWould(root), ch = [[root, false]], seen = new Set();
+        for (let at = target; at && at !== root && !seen.has(at);) { seen.add(at); const up = (into.get(at) || []).filter((f) => f === root || inside.has(f)).sort((a, b) => (inside.get(a) || 0) - (inside.get(b) || 0))[0]; if (up && up !== root) ch.push([up, false]); at = up; }
+        this.setBranches(ch);
+        setTimeout(() => { const m = this.yn.get(target); if (!m) return; this.camTo({ x: m.get("x") + m.get("w") / 2, y: m.get("y") + this.effH(m) / 2, k: Math.max(this.cam.k, 0.6) }); if (!this.ro) this.select(new Set([target])); this.flash2(target); }, 120);
       }
       dropHiddenSel() { if (!this.sel.size) return; const keep = new Set(Array.from(this.sel).filter((i) => !this.hidIn(i))); if (keep.size !== this.sel.size) { this.sel = keep; this.mark(); } }
       // opens whatever hides the card, the outermost first
@@ -1403,18 +1500,6 @@
         if (on) { this.setBranch(starts.length ? starts : heads.slice(0, 1), true); this.foldFrames(frames, true); }
         else { this.setBranch(heads, false); this.foldFrames(frames, false); }
         this._batch = false; this.refold(); this.fit(true);
-      }
-      // the round button on a card that has something after it: folds the whole branch, shows how much is inside
-      branchButton(id, m, e) {
-        const has = !m.get("group") && !!this.links().out.get(id);
-        if (!has) { if (e.brb) { e.brb.remove(); e.brb = null; } return; }
-        if (!e.brb || e.brb.parentNode !== e.el) {
-          const b = e.el.createDiv({ cls: "osb-br" }); e.brb = b; b._on = null;
-          b.addEventListener("pointerdown", (ev) => { if (ev.button === 0) ev.stopPropagation(); }); b.addEventListener("dblclick", (ev) => ev.stopPropagation());
-          b.addEventListener("click", (ev) => { ev.stopPropagation(); const mm = this.yn.get(id); if (mm) this.setBranch([id], !this.brFolded(mm)); });
-        }
-        const on = this.brFolded(m), b = e.brb; let n = 0; if (on) for (const r of this.branchHidden().values()) if (r === id) n++;
-        const sig = on ? "+" + n : "-"; if (b._on !== sig) { b._on = sig; b.empty(); api.setIcon(b.createSpan(), on ? "lucide-chevron-right" : "lucide-minus"); if (on) b.createSpan({ text: String(n) }); b.classList.toggle("is-on", on); b.setAttribute("title", on ? "Развернуть ветку: скрыто " + n : "Свернуть всё, что идёт от этой карточки"); }
       }
       membersOf(gid) {
         const g = this.yn.get(gid); if (!g) return []; const out = [], x = g.get("x"), y = g.get("y"), w = g.get("w"), h = g.get("h");
@@ -1434,19 +1519,21 @@
         this._brVer = (this._brVer || 0) + 1; if (on) this.dropHiddenSel();
         this.refold();
       }
-      refold() { this.fullDirty = true; this.selBar && (this.selBar.dataset.sig = ""); this._selVer++; if (this._batch) return; this.sync(); this.renderSelBar(); }
+      refold() { this.willHide(null); this.peekClose(); this.fullDirty = true; this.selBar && (this.selBar.dataset.sig = ""); this._selVer++; if (this._batch) return; this.sync(); this.renderSelBar(); }
       foldAll(on) { this.foldFrames(Array.from(this.yn.keys()).filter((i) => this.yn.get(i).get("group")), on); }
       // the button on a frame; folded, it is the whole plaque: arrow, name, number of cards
       frameButton(id, m, e) {
         if (!m.get("group")) { if (e.fbtn) { e.fbtn.remove(); e.fbtn = null; } return; }
         if (!e.fbtn || e.fbtn.parentNode !== e.el) {
-          const b = e.el.createDiv({ cls: "osb-gfold" }); const ic = b.createSpan({ cls: "osb-gfold-i" }); b.createSpan({ cls: "osb-gfold-t" }); b.createSpan({ cls: "osb-gfold-n" }); e.fbtn = b; b._ic = ic;
+          const b = e.el.createDiv({ cls: "osb-gfold" }); const ic = b.createSpan({ cls: "osb-gfold-i" }); b.createSpan({ cls: "osb-gfold-t" }); b.createSpan({ cls: "osb-gfold-n" }); b._dots = b.createSpan({ cls: "osb-br-dots" }); e.fbtn = b; b._ic = ic;
           b.addEventListener("pointerdown", (ev) => { if (ev.button === 0) ev.stopPropagation(); }); b.addEventListener("dblclick", (ev) => ev.stopPropagation());
           b.addEventListener("click", (ev) => { ev.stopPropagation(); const mm = this.yn.get(id); if (mm) this.foldFrames([id], !this.foldedM(mm)); });
         }
         const on = this.foldedM(m), b = e.fbtn; if (b._on !== on) { b._on = on; api.setIcon(b._ic, on ? "lucide-chevron-right" : "lucide-chevron-down"); b.setAttribute("title", on ? "Развернуть рамку" : "Свернуть рамку"); }
         const title = on ? String(m.get("text") || "").split("\n")[0].replace(/^#+\s*/, "").slice(0, 80) || "Рамка" : ""; if (b.children[1].textContent !== title) b.children[1].textContent = title;
-        const count = on ? String((this.fm.get(id) || { size: 0 }).size) : ""; if (b.children[2].textContent !== count) b.children[2].textContent = count;
+        const inside = on ? Array.from(this.fm.get(id) || []) : [], k = inside.length, count = on ? k + " " + (k % 10 === 1 && k % 100 !== 11 ? "карточка" : k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 10 || k % 100 >= 20) ? "карточки" : "карточек") : ""; if (b.children[2].textContent !== count) b.children[2].textContent = count;
+        const cols = on ? this.colorsOf(inside) : [], dsig = cols.join(); if (b._dsig !== dsig) { b._dsig = dsig; b._dots.empty(); for (const c of cols) b._dots.createSpan().style.background = c; }
+        e.el.classList.toggle("is-cut", on && k > 0);
       }
       anchor(id, toward) { const m = this.yn.get(id); if (!m) return null; const x = m.get("x"), y = m.get("y"), w = m.get("w"), h = this.effH(m), cx = x + w / 2, cy = y + h / 2, dx = toward.x - cx, dy = toward.y - cy; if (!dx && !dy) return { x: cx, y: cy }; const k = Math.min(dx ? (w / 2) / Math.abs(dx) : 1e9, dy ? (h / 2) / Math.abs(dy) : 1e9); return { x: cx + dx * k, y: cy + dy * k }; }
       cutMove(d, p, w) {
@@ -1608,6 +1695,7 @@
       paintMini() { }
       applyCam() {
         if (!this.world) return; const c = this.cam; if (!isFinite(c.x) || !isFinite(c.y) || !(c.k > 0) || !isFinite(c.k)) { c.x = 0; c.y = 0; c.k = 1; }
+        if (this._peek) this.peekClose();
         this.renderMini(); if (this.draw && this._ck !== c.k) { this._ck = c.k; this.drawCursor(); } if (this.resetBtn) this.resetBtn.title = "Масштаб " + Math.round(c.k * 100) + "% (клик — 100%)"; this.renderSelBar(); this.world.style.transform = "translate(" + (this.root.clientWidth / 2 - c.x * c.k) + "px," + (this.root.clientHeight / 2 - c.y * c.k) + "px) scale(" + c.k + ")"; this.paintCursors(); if (this._inkCvOn) { const o = this._inkCv0; this.inkCv.style.transform = "translate(" + ((o.x - c.x) * c.k) + "px," + ((o.y - c.y) * c.k) + "px) scale(" + (c.k / o.k) + ")"; } this.scheduleCull();
       }
       fit(smooth) { const ms = this.yn ? Array.from(this.yn.entries()).filter(([i]) => !this.hidIn(i)).map((q) => q[1]) : []; if (!ms.length) { this.cam = { x: 0, y: 0, k: 1 }; return this.applyCam(); } let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const m of ms) { a = Math.min(a, m.get("x")); b = Math.min(b, m.get("y")); c = Math.max(c, m.get("x") + m.get("w")); d = Math.max(d, m.get("y") + m.get("h")); } const w = this.root.clientWidth || 800, h = this.root.clientHeight || 600; const to = { x: (a + c) / 2, y: (b + d) / 2, k: Math.min(1.2, Math.max(.03, Math.min((w - 120) / Math.max(1, c - a), (h - 140) / Math.max(1, d - b)))) }; if (smooth === true) { this.camTo(to); return; } cancelAnimationFrame(this._camRaf || 0); this.cam = to; this.applyCam(); }

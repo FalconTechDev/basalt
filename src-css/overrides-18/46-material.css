@@ -39,16 +39,16 @@ html[data-glass="clear"] body {
 	background-color: color-mix(in srgb, var(--mat-base) calc(var(--mat-win) * 100%), transparent) !important;
 }
 /* small things that float over text keep more body, so words under them never mix with their own */
-:is(.menu, .bm-pop, .bm-drop, .popover, .suggestion-container, .prompt, .tooltip, .notice, .bpal-pop, .fp-tr-pop, .fp-end-picker, .osb-bar, .osb-rail, .osb-search, .osb-sel, .osb-dtb, .osb-lbl, .bsd-tb, .bsd-pop, .bsg-panel, .bscg-panel, .bsg-controls, .bsg-tip, .bsg-legend, .bmd-mini, .bmd-status, .bp-top, .bstf-find, .bsv-title, .bsv-x, .bsv-tb, .bsv-nav, .bsv-info) {
+:is(.menu, .bm-pop, .bm-drop, .popover, .suggestion-container, .prompt, .tooltip, .notice, .bpal-pop, .fp-tr-pop, .fp-end-picker, .osb-bar, .osb-rail, .osb-search, .osb-sel, .osb-dtb, .osb-lbl, .osb-peek, .bsd-tb, .bsd-pop, .bsg-panel, .bscg-panel, .bsg-controls, .bsg-tip, .bsg-legend, .bmd-mini, .bmd-status, .bp-top, .bstf-find, .bsv-title, .bsv-x, .bsv-tb, .bsv-nav, .bsv-info) {
 	background-color: color-mix(in srgb, var(--mat-base) calc(var(--mat-float) * 100%), transparent) !important;
 }
 /* the finish, the blur, the edge and the shadow are the same for all of them */
-:is(.modal, .modal.bset, .modal.bsm, .bpal, .bss, .bsq-box, .bsf-box, .bso, .osb-lp, .osb-help, .osb-feed, .bsh-load, .bs-closing, .menu, .bm-pop, .bm-drop, .popover, .suggestion-container, .prompt, .tooltip, .notice, .bpal-pop, .fp-tr-pop, .fp-end-picker, .osb-bar, .osb-rail, .osb-search, .osb-sel, .osb-dtb, .osb-lbl, .bsd-tb, .bsd-pop, .bsg-panel, .bscg-panel, .bsg-controls, .bsg-tip, .bsg-legend, .bmd-mini, .bmd-status, .bp-top, .bstf-find, .bsv-title, .bsv-x, .bsv-tb, .bsv-nav, .bsv-info) {
+:is(.modal, .modal.bset, .modal.bsm, .bpal, .bss, .bsq-box, .bsf-box, .bso, .osb-lp, .osb-help, .osb-feed, .bsh-load, .bs-closing, .menu, .bm-pop, .bm-drop, .popover, .suggestion-container, .prompt, .tooltip, .notice, .bpal-pop, .fp-tr-pop, .fp-end-picker, .osb-bar, .osb-rail, .osb-search, .osb-sel, .osb-dtb, .osb-lbl, .osb-peek, .bsd-tb, .bsd-pop, .bsg-panel, .bscg-panel, .bsg-controls, .bsg-tip, .bsg-legend, .bmd-mini, .bmd-status, .bp-top, .bstf-find, .bsv-title, .bsv-x, .bsv-tb, .bsv-nav, .bsv-info) {
 	background-image: var(--mat-img) !important;
 	-webkit-backdrop-filter: var(--mat-filter) !important; backdrop-filter: var(--mat-filter) !important;
 	border: 1px solid var(--mat-edge) !important;
 }
-:is(.modal, .modal.bset, .modal.bsm, .bpal, .bss, .bsq-box, .bsf-box, .bso, .osb-lp, .osb-help, .menu, .bm-pop, .bm-drop, .popover, .suggestion-container, .prompt, .notice, .bpal-pop, .fp-tr-pop, .fp-end-picker, .osb-bar, .osb-rail, .osb-search, .osb-sel, .osb-dtb, .bsd-tb, .bsd-pop, .bsg-panel, .bscg-panel, .bsg-controls, .bsv-tb, .bsv-info) {
+:is(.modal, .modal.bset, .modal.bsm, .bpal, .bss, .bsq-box, .bsf-box, .bso, .osb-lp, .osb-help, .menu, .bm-pop, .bm-drop, .popover, .suggestion-container, .prompt, .notice, .bpal-pop, .fp-tr-pop, .fp-end-picker, .osb-bar, .osb-rail, .osb-search, .osb-sel, .osb-dtb, .osb-peek, .bsd-tb, .bsd-pop, .bsg-panel, .bscg-panel, .bsg-controls, .bsv-tb, .bsv-info) {
 	box-shadow: inset 0 1px 0 var(--mat-light), var(--mat-shadow) !important;
 }
 /* what lies inside a pane is a quiet tint of it, never a solid box that hides the material */
@@ -64,7 +64,7 @@ html[data-glass="clear"] body {
 :root { --bs-r-ctl: 7px; --bs-r-pan: 10px; --bs-r-win: 14px; }
 body { --bs-on-bg: color-mix(in srgb, var(--interactive-accent) 22%, transparent); }
 :is(.modal, .modal.bset, .modal.bsm, .bpal, .bss, .bsq-box, .bsf-box, .bso, .prompt, .osb-lp) { border-radius: var(--bs-r-win) !important; }
-:is(.menu, .bm-pop, .bm-drop, .popover, .suggestion-container, .notice, .bpal-pop, .fp-tr-pop, .fp-end-picker, .osb-bar, .osb-rail, .osb-search, .osb-sel, .osb-dtb, .osb-help, .osb-feed, .bsd-tb, .bsd-pop, .bsg-panel, .bscg-panel, .bsg-controls, .bsg-tip, .bsg-legend, .bsv-tb, .bsv-info, .bsh-load) { border-radius: var(--bs-r-pan) !important; }
+:is(.menu, .bm-pop, .bm-drop, .popover, .suggestion-container, .notice, .bpal-pop, .fp-tr-pop, .fp-end-picker, .osb-bar, .osb-rail, .osb-search, .osb-sel, .osb-dtb, .osb-help, .osb-feed, .osb-peek, .bsd-tb, .bsd-pop, .bsg-panel, .bscg-panel, .bsg-controls, .bsg-tip, .bsg-legend, .bsv-tb, .bsv-info, .bsh-load) { border-radius: var(--bs-r-pan) !important; }
 .tooltip { border-radius: var(--bs-r-ctl) !important; }
 :is(.modal button:not(.osb-lp-dot), .modal input[type="text"], .modal input[type="search"], .modal input[type="number"], .modal input[type="password"], .modal select, .bsm-btn, .bsm-input, .bsm-sel, .bsm-code2, .osb-lp select, .osb-lp-b, .osb-lp-tools button, .osb-lp-choose, .osb-lp-wide, .osb-lp-btns button, .menu-item, .suggestion-item, .osb-btn, .osb-sb, .osb-zb, .osb-dt, .notice button) { border-radius: var(--bs-r-ctl) !important; }
 :is(.bsm-card2, .bsm-stat, .bsm-hero, .bsm-choice, .bsm-bigcard, .osb-lp-icon, .bsm-bigic) { border-radius: var(--bs-r-pan); }
