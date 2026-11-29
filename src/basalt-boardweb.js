@@ -8,17 +8,30 @@
   const copyText = (t) => { try { require("electron").clipboard.writeText(t); } catch (e) { navigator.clipboard.writeText(t); } };
 
   // ---------------------------------------------------------------- what the page gets
-  const viewOf = (path) => { const l = app.workspace.getLeavesOfType("basalt-board").find((x) => x.view && x.view.path === path && x.view.yn); return l ? l.view : null; };
+  const viewOf = (path) => { const all = app.workspace.getLeavesOfType("basalt-board").filter((x) => x.view && x.view.path === path && x.view.yn); all.sort((a, b) => (b === app.workspace.activeLeaf) - (a === app.workspace.activeLeaf) || (b.activeTime || 0) - (a.activeTime || 0)); return all.length ? all[0].view : null; };
+  // a picture is sent once under its own address and cached by the browser, not repeated in every answer
+  function asset(dataUrl) {
+    const m = /^data:(image\/[a-z+.-]+);base64,(.*)$/is.exec(dataUrl); if (!m || !current) return "";
+    const id = require("crypto").createHash("sha1").update(m[2]).digest("hex").slice(0, 24);
+    if (!current.assets.has(id)) current.assets.set(id, { type: m[1].toLowerCase(), body: Buffer.from(m[2], "base64") });
+    return "img/" + id;
+  }
+  function inkOf(view) {
+    let arr = null; try { arr = view.inkArr(); } catch (e) { return []; }
+    if (!arr) return [];
+    const r = (v) => Math.round(v * 10) / 10, pt = (q) => [r(q[0]), r(q[1])];
+    return arr.toArray().map((st) => { const o = { k: String(st.k || "pen"), c: /^#[0-9a-f]{3,8}$|^rgba?\([\d\s.,%]+\)$/i.test(st.c || "") ? st.c : "", w: +st.w || 4 }; if (st.pts) o.pts = st.pts.map(pt); if (st.a) o.a = pt(st.a); if (st.b) o.b = pt(st.b); if (st.txt) o.txt = String(st.txt); return o; }).filter((o) => (o.pts && o.pts.length) || o.a);
+  }
   function dataOf(view) {
     const nodes = [];
     view.yn.forEach((m, id) => {
-      nodes.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: view.effH(m), color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", img: /^data:image\//.test(m.get("img") || "") ? m.get("img") : "", kind: m.get("kind") || "", group: !!m.get("group") });
+      nodes.push({ id, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: view.effH(m), color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", img: /^data:image\//.test(m.get("img") || "") ? asset(m.get("img")) : "", kind: m.get("kind") || "", group: !!m.get("group") });
     });
     const links = []; view.ye.forEach((m) => links.push({ a: m.get("a"), b: m.get("b"), label: m.get("label") || "", sa: m.get("sa") || "", sb: m.get("sb") || "", sh: m.get("sh") || "", ls: m.get("ls") || "", ad: m.get("ad") || "", ec: m.get("ec") || "" }));
     // the board's own link layout, so the page draws them the way the app does
     const laid = view.embedEdges({ nodes, edges: links });
     const edges = laid.map((e) => { const i = Number(e.id.slice(1)), src = links[i] || {}; return { d: e.d, pq: e.pq, st: e.st, et: e.et, label: e.label, dash: e.dash, end: e.toEnd !== "none", start: e.fromEnd === "arrow", color: /^#[0-9a-f]{3,8}$/i.test(src.ec || "") ? src.ec : "" }; });
-    return { title: view.getDisplayText(), nodes, edges };
+    return { title: view.getDisplayText(), nodes, edges, ink: inkOf(view) };
   }
   function snapshot() {
     if (!current) return "{}";
@@ -52,7 +65,7 @@ svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 #bar button{background:none;border:0;border-radius:5px;color:#ece4db;font:inherit;min-width:40px;height:38px;padding:0 12px}#bar button:active{background:#2a221b}
 #name{max-width:40vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 12px;font-weight:600;border-right:1px solid #3a2f26;margin-right:4px}#state{color:#e0a070;padding:0 10px;font-size:13px}
 </style></head><body><div id="stage"><div id="world"></div></div><div id="bar"><div id="name">…</div><button id="fit">Всё</button><div id="state" hidden></div></div><script>
-(()=>{const stage=document.getElementById("stage"),world=document.getElementById("world"),state=document.getElementById("state");let cam={x:0,y:0,k:1},box=null,last="",touched=false;
+(()=>{const FIRST=/*FIRST*/null;const stage=document.getElementById("stage"),world=document.getElementById("world"),state=document.getElementById("state");let cam={x:0,y:0,k:1},box=null,last="",touched=false;
 const esc=(s)=>String(s).replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const inline=(s)=>esc(s).replace(/\\*\\*(.+?)\\*\\*/g,"<b>$1</b>").replace(/\`([^\`]+)\`/g,"<code>$1</code>").replace(/~~(.+?)~~/g,"<s>$1</s>").replace(/\\[\\[([^\\]|]*\\|)?([^\\]]*)\\]\\]/g,"$2");
 function md(t){const out=[],lines=String(t).split("\\n");let ul=false,code=null,rows=[];const flushUl=()=>{if(ul){out.push("</ul>");ul=false}},flushT=()=>{if(rows.length){out.push("<table>"+rows.map((r,i)=>"<tr>"+r.map((c)=>(i?"<td>":"<th>")+inline(c)+(i?"</td>":"</th>")).join("")+"</tr>").join("")+"</table>");rows=[]}};
@@ -75,7 +88,17 @@ if(e.label){const t=document.createElementNS(NS,"text");t.setAttribute("x",(e.pq
 const cards=d.nodes.filter((n)=>!n.group).map((n)=>[n,add(n)]);
 // the phone's fonts differ from the computer's: let a card grow rather than cut its text
 for(const[n,el]of cards){const t=el.querySelector(".md"),over=t.scrollHeight-t.clientHeight;if(over>2){el.style.height=(n.h+over+10)+"px";y2=Math.max(y2,n.y+n.h+over+10)}}
-box=d.nodes.length?{x1,y1,x2,y2}:null}
+drawInk(d.ink||[],(x,y)=>{x1=Math.min(x1,x);y1=Math.min(y1,y);x2=Math.max(x2,x);y2=Math.max(y2,y)});
+box=x2>=x1?{x1,y1,x2,y2}:null}
+// hand drawing, the way the app builds it
+function drawInk(list,grow){if(!list.length)return;const svg=document.createElementNS(NS,"svg");svg.setAttribute("width",1);svg.setAttribute("height",1);
+svg.innerHTML='<defs><marker id="ia" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>';world.appendChild(svg);
+const mk=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e};
+for(const st of list){const c=st.c||"#ece4db";let e;
+if(st.k==="t"){const sz=12+(st.w||4)*2;e=mk("text",{x:st.a[0],y:st.a[1],"font-size":sz,"dominant-baseline":"hanging",fill:c});String(st.txt||"").split("\\n").forEach((ln,i)=>{const t=mk("tspan",{x:st.a[0],dy:i?sz*1.25:0});t.textContent=ln||" ";e.appendChild(t)});grow(st.a[0],st.a[1]);grow(st.a[0]+sz*6,st.a[1]+sz*2);svg.appendChild(e);continue}
+if(st.pts){const p=st.pts;let d="M"+p[0][0]+" "+p[0][1];if(p.length===1)d+=" l0.01 0";for(let i=1;i<p.length-1;i++)d+=" Q"+p[i][0]+" "+p[i][1]+" "+(p[i][0]+p[i+1][0])/2+" "+(p[i][1]+p[i+1][1])/2;if(p.length>1)d+=" L"+p[p.length-1][0]+" "+p[p.length-1][1];e=mk("path",{d});for(const q of p)grow(q[0],q[1])}
+else{const a=st.a,b=st.b||st.a;grow(a[0],a[1]);grow(b[0],b[1]);if(st.k==="line"||st.k==="arrow"){e=mk("line",{x1:a[0],y1:a[1],x2:b[0],y2:b[1]});if(st.k==="arrow")e.setAttribute("marker-end","url(#ia)")}else if(st.k==="rect")e=mk("rect",{x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),width:Math.abs(b[0]-a[0]),height:Math.abs(b[1]-a[1]),rx:6});else e=mk("ellipse",{cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2,rx:Math.abs(b[0]-a[0])/2,ry:Math.abs(b[1]-a[1])/2})}
+e.setAttribute("fill","none");e.setAttribute("stroke",c);e.setAttribute("stroke-width",st.k==="hl"?(st.w||4)*3:(st.w||4));e.setAttribute("stroke-linecap","round");e.setAttribute("stroke-linejoin","round");if(st.k==="hl")e.setAttribute("opacity",".38");svg.appendChild(e)}}
 const apply=()=>{world.style.transform="translate("+cam.x+"px,"+cam.y+"px) scale("+cam.k+")";stage.style.backgroundPosition=cam.x+"px "+cam.y+"px"};
 function fit(){if(!box)return;const W=innerWidth,H=innerHeight-70,w=box.x2-box.x1,h=box.y2-box.y1;cam.k=Math.min(1.2,Math.min(W/(w+40),H/(h+40)));cam.x=(W-w*cam.k)/2-box.x1*cam.k;cam.y=(H-h*cam.k)/2-box.y1*cam.k;apply()}
 // a wide board on a narrow screen is unreadable when fitted whole: start at its top left corner at a readable size
@@ -89,18 +112,28 @@ const up=(e)=>pts.delete(e.pointerId);stage.addEventListener("pointerup",up);sta
 stage.addEventListener("wheel",(e)=>{e.preventDefault();touched=true;zoom(Math.exp(-e.deltaY*.0015),e.clientX,e.clientY)},{passive:false});
 document.getElementById("fit").onclick=fit;
 addEventListener("resize",()=>{if(!touched)start()});
-async function load(){try{const r=await fetch("data",{cache:"no-store"});if(!r.ok)throw 0;const t=await r.text();state.hidden=true;if(t!==last){const first=!last;last=t;draw(JSON.parse(t));if(first)start();else apply()}}catch(e){state.hidden=false;state.textContent="нет связи"}setTimeout(load,document.hidden?15000:4000)}
-load()})();
+let timer=0,running=false;
+function show(t){if(t===last)return;const first=!last;draw(JSON.parse(t));last=t;if(first)start();else apply()}
+// every request has a time limit: one that hangs on a mobile network must not stop the updates for good
+async function load(){if(running)return;running=true;clearTimeout(timer);const stop=new AbortController(),limit=setTimeout(()=>stop.abort(),12000);
+try{const r=await fetch("data?"+Date.now(),{cache:"no-store",signal:stop.signal});if(!r.ok)throw 0;const t=await r.text();show(t);state.hidden=true}catch(e){state.hidden=false;state.textContent="нет связи"}
+clearTimeout(limit);running=false;timer=setTimeout(load,document.hidden?15000:2000)}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});addEventListener("pageshow",load);addEventListener("online",load);
+if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
 </script></body></html>`;
 
   // ---------------------------------------------------------------- the server: this machine only, one secret path
   function serve(token) {
     const http = require("http");
     const server = http.createServer((req, res) => {
-      const head = (type) => ({ "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'" });
+      const head = (type) => ({ "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'" });
       const url = String(req.url || "").split("?")[0];
-      if (req.method === "GET" && url === "/" + token + "/") { res.writeHead(200, head("text/html; charset=utf-8")); res.end(PAGE); return; }
-      if (req.method === "GET" && url === "/" + token + "/data") { res.writeHead(200, head("application/json; charset=utf-8")); res.end(snapshot()); return; }
+      // text goes out compressed: the way through the tunnel is the slow part
+      const send = (type, text) => { const h = head(type); let body = Buffer.from(text, "utf8"); if (/\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) { body = require("zlib").gzipSync(body); h["Content-Encoding"] = "gzip"; h.Vary = "Accept-Encoding"; } h["Content-Length"] = body.length; res.writeHead(200, h); res.end(body); };
+      if (req.method === "GET" && url === "/" + token + "/") { send("text/html; charset=utf-8", PAGE.replace("/*FIRST*/null", () => snapshot().replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"))); return; }
+      if (req.method === "GET" && url === "/" + token + "/data") { send("application/json; charset=utf-8", snapshot()); return; }
+      const pic = req.method === "GET" && url.startsWith("/" + token + "/img/") && current && current.assets.get(url.slice(token.length + 6));
+      if (pic) { const h = head(pic.type); h["Cache-Control"] = "private, max-age=86400, immutable"; h["Content-Length"] = pic.body.length; res.writeHead(200, h); res.end(pic.body); return; }
       res.writeHead(404, head("text/plain")); res.end("not found");
     });
     return new Promise((resolve, reject) => { server.on("error", reject); server.listen(0, "127.0.0.1", () => resolve(server)); });
@@ -142,8 +175,10 @@ load()})();
   }
 
   // ---------------------------------------------------------------- start, stop, window
+  function keepAwake(on) { try { const e = window.require("electron"), remote = e.remote || window.electron.remote; remote.getCurrentWebContents().setBackgroundThrottling(!on); } catch (er) { /* no remote: the window just answers slower when hidden */ } }
   function stop() {
     const c = current; current = null; if (!c) return;
+    keepAwake(false);
     try { if (c.child) c.child.kill(); } catch (e) { /* gone */ }
     try { c.server.close(); if (c.server.closeAllConnections) c.server.closeAllConnections(); } catch (e) { /* closed */ }
     if (status) { status.remove(); status = null; }
@@ -179,7 +214,8 @@ load()})();
       if (!opts.local && !opts.agreed && !(await agreed())) return null;
       stop();
       const token = require("crypto").randomBytes(18).toString("base64url"), server = await serve(token), port = server.address().port;
-      current = { path, server, port, token, child: null, url: "", snapshot: "" };
+      current = { path, server, port, token, child: null, url: "", snapshot: "", assets: new Map() };
+      keepAwake(true);
       snapshot();
       if (opts.local) { current.url = "http://127.0.0.1:" + port + "/" + token + "/"; }
       else { notice("Создаю ссылку…", 6000); const t = await openTunnel(bin, port, (host) => { if (!current || current.token !== token) return; current.url = host + "/" + token + "/"; notice("Сервис сменил адрес ссылки: отправьте новую (нажмите «доска по ссылке» внизу)", 12000); }); if (!current || current.token !== token) { t.child.kill(); return null; } current.child = t.child; current.url = t.host + "/" + token + "/"; }
