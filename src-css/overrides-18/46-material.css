@@ -158,3 +158,13 @@ html[data-glass="off"] body.theme-light { --mat-dim: rgba(86, 70, 52, .2); --mat
 .bs-more-clip { min-height: 0; overflow: hidden; }
 .bs-knobs { padding: 2px 12px 0; }
 @media (prefers-reduced-motion: reduce) { .bs-more, .bs-more-ic { transition: none; } }
+
+/* the activity pop-up: a small button when folded, a panel with a cross when open */
+.osb-feed-h { gap: 8px; }
+.osb-feed-h > span:first-child { margin-right: auto; }
+.osb-feed-x { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-right: -4px; border-radius: var(--bs-r-ctl); color: var(--text-muted); }
+.osb-feed-x:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.osb-feed-x svg { width: 14px; height: 14px; }
+.osb-feed.is-closed .osb-feed-x { display: none; }
+.osb-feed:not(.is-closed) .osb-feed-l { animation: osb-feed-in .2s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes osb-feed-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

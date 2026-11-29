@@ -51856,7 +51856,9 @@ function appGetVaultUrl(file) {
 
 function appCopyVaultUrl(file) {
   env().Ec(this.getObsidianUrl(file));
-  new (env().fb)(env().gm.interface.notice.linkCopied ? env().gm.interface.notice.linkCopied() : "Copied");
+  // said in full, so that nobody sends this address to another person and waits for it to open there
+  const ru = (localStorage.getItem("language") || navigator.language || "ru").startsWith("ru");
+  new (env().fb)(ru ? "Адрес скопирован. Он открывает файл в Basalt только на этом компьютере. Чтобы показать доску другому человеку, нажмите «Поделиться ссылкой»." : "Address copied. It opens the file in Basalt on this computer only. To show a board to someone else, use “Share by link”.", 7000);
 }
 
 function appRegisterQuitHook() {
