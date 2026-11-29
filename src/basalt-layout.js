@@ -344,7 +344,22 @@
   // a stored route stays good only while both cards are where it was laid for
   const stamp = (a, b) => [a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h].map(Math.round).join(",");
 
-  const api = { smart, frame, route, pathD, stamp };
+  // a handful of cards put in order where they are: linked ones along their links, the rest in an even grid in reading order
+  function pack(list, edges) {
+    const groups = components(list, edges), linked = groups.filter((c) => c.length > 1), loose = reading([].concat(...groups.filter((c) => c.length === 1))), cards = new Map();
+    let y = 0, wide = 0;
+    for (const comp of linked) { const b = layered(comp, edges); for (const [id, x, py] of b.put) cards.set(id, { x: Math.round(x), y: Math.round(y + py) }); y += b.h + GAP * 2; wide = Math.max(wide, b.w); }
+    if (loose.length) {
+      // as many columns as the cards already stand in, but not a ribbon
+      const rowsNow = []; for (const n of loose) { const r = rowsNow.find((q) => Math.abs(cy(n) - q.cy) < Math.max(n.h, q.h) * 0.5); if (r) r.n++; else rowsNow.push({ cy: cy(n), h: n.h, n: 1 }); }
+      const wanted = Math.max(...rowsNow.map((r) => r.n)), cols = Math.max(1, Math.min(wanted > 1 ? wanted : Math.ceil(Math.sqrt(loose.length)), 5, loose.length));
+      const colW = Math.max(...loose.map((n) => n.w));
+      for (let i = 0; i < loose.length; i += cols) { const row = loose.slice(i, i + cols); row.forEach((n, k) => cards.set(n.id, { x: Math.round(k * (colW + COLGAP)), y: Math.round(y) })); y += Math.max(...row.map((n) => n.h)) + GAP; }
+    }
+    return cards;
+  }
+
+  const api = { smart, frame, pack, route, pathD, stamp };
   if (typeof window !== "undefined") window.__bsLayout = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

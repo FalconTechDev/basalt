@@ -10,10 +10,30 @@
 .osb-pv .pv-card { stroke-width: 1.5; }
 .osb-pv .pv-ct { fill: var(--text-normal); font-size: 17px; font-weight: 600; }
 .osb-pv .pv-link { fill: none; stroke: var(--text-muted); stroke-width: 2.2; opacity: .75; }
-.osb-pvbar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; max-width: calc(100% - 24px); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
-.osb-pvbar button { white-space: nowrap; }
-.osb-pvseg { display: flex; gap: 2px; }
-.osb-pvseg button.is-on { background: var(--interactive-accent); color: var(--text-on-accent); }
-.osb-pvck { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-small); white-space: nowrap; }
-.osb-pvinfo { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.osb-pvbar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 18px; width: max-content; max-width: calc(100% - 24px); padding: 12px 14px 12px 16px; border-radius: 14px; border: 1px solid var(--background-modifier-border); background: color-mix(in srgb, var(--background-secondary) 94%, transparent); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
+.osb-pvhead { display: flex; align-items: center; gap: 12px; padding-right: 18px; border-right: 1px solid var(--background-modifier-border); }
+.osb-pvicon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; color: var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 16%, transparent); }
+.osb-pvtitle { font-weight: 600; font-size: var(--font-ui-medium); line-height: 1.25; }
+.osb-pvsub { font-size: var(--font-ui-smaller); color: var(--text-muted); line-height: 1.25; }
+.osb-pvbar button { white-space: nowrap; height: 34px; padding: 0 18px; border-radius: 9px; }
+.osb-pvbar button.mod-cta { font-weight: 600; }
+.osb-pvck { display: flex; align-items: center; gap: 9px; font-size: var(--font-ui-small); white-space: nowrap; cursor: var(--cursor-link, pointer); }
+.osb-pvck input { position: absolute; opacity: 0; width: 0; height: 0; }
+.osb-pvsw { position: relative; width: 34px; height: 20px; border-radius: 10px; background: var(--background-modifier-border-hover); transition: background .14s ease; }
+.osb-pvsw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .14s ease; }
+.osb-pvck input:checked + .osb-pvsw { background: var(--interactive-accent); }
+.osb-pvck input:checked + .osb-pvsw::after { transform: translateX(14px); }
+.osb-pvck input:focus-visible + .osb-pvsw { outline: 2px solid var(--background-modifier-border-focus); outline-offset: 2px; }
 .osb-pvinfo:empty { display: none; }
+/* frames that fold */
+.osb-gfold { position: absolute; top: 4px; right: 6px; z-index: 4; display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 6px; border-radius: 7px; color: var(--text-muted); cursor: var(--cursor-link, pointer); user-select: none; }
+.osb-gfold:hover { color: var(--text-normal); background: color-mix(in srgb, var(--text-normal) 10%, transparent); }
+.osb-gfold-i { display: inline-flex; }
+.osb-gfold-i svg { width: 17px; height: 17px; }
+.osb-gfold-t:empty, .osb-gfold-n:empty { display: none; }
+.osb-card.is-group.is-fold { height: 52px !important; overflow: hidden; border-style: solid; background: color-mix(in srgb, var(--card) 20%, var(--background-primary)); }
+.osb-card.is-group.is-fold > :not(.osb-gfold) { visibility: hidden; }
+.osb-card.is-group.is-fold > .osb-gfold { top: 0; right: 0; left: 0; bottom: 0; height: auto; padding: 0 14px; border-radius: inherit; color: var(--text-normal); font-weight: 600; font-size: 16px; }
+.osb-card.is-group.is-fold .osb-gfold-i { color: var(--interactive-accent); }
+.osb-gfold-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osb-gfold-n { min-width: 26px; padding: 0 7px; border-radius: 10px; font-size: 12px; line-height: 20px; text-align: center; background: color-mix(in srgb, var(--text-normal) 12%, transparent); }
