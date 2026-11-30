@@ -25738,4 +25738,8 @@ html body .titlebar-button-container .titlebar-button svg{
     height:16px!important;
     pointer-events:none
 }
+.osb-lp .osb-lp-layer{
+    margin-top:11px;
+    white-space:normal
+}
 

@@ -245,3 +245,4 @@ html body .titlebar-button-container .titlebar-button.mod-close:hover { color: #
 html body .titlebar-button-container .titlebar-button.mod-close:hover::before { background: var(--bs-danger, #e5484d); }
 html body .titlebar-button-container .titlebar-button.mod-close:active::before { background: color-mix(in srgb, var(--bs-danger, #e5484d) 78%, #000); }
 html body .titlebar-button-container .titlebar-button svg { width: 16px !important; height: 16px !important; pointer-events: none; }
+.osb-lp .osb-lp-layer { margin-top: 11px; white-space: normal; }

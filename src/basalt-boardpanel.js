@@ -47,7 +47,14 @@
     const work = nodes.map((n) => Object.assign({}, n)), at = new Map(work.map((n) => [n.id, n]));
     if (o.width) for (const n of work) if (!n.group && target.has(n.id)) n.w = o.width;
     // sizes set by hand are kept: "grow" only makes a card taller when its text would not fit, "fit" follows the text
-    if (o.size !== "keep" && o.type !== "origin") {
+    if (o.size === "fit" && !o.width && o.type !== "origin") {
+      // width and height are chosen together
+      const wide = work.filter((n) => target.has(n.id) && !n.group && n.w >= 600);
+      const best = await view.fitSizes(work.filter((n) => target.has(n.id) && !(n.w >= 600)).map((n) => n.id));
+      for (const [id, q] of best) { const n = at.get(id); n.w = q.w; n.h = q.h; }
+      for (const [id, h] of await view.fitHeights(wide.map((n) => n.id))) at.get(id).h = h;
+      out.widths = true;
+    } else if (o.size !== "keep" && o.type !== "origin") {
       const widths = o.width ? new Map(work.filter((n) => !n.group && target.has(n.id)).map((n) => [n.id, n.w])) : null;
       const hs = await view.fitHeights(work.filter((n) => target.has(n.id)).map((n) => n.id), widths);
       for (const [id, h] of hs) { const n = at.get(id); n.h = o.size === "fit" ? h : Math.max(n.h, h); }
@@ -92,7 +99,16 @@
         } else if (o.size !== "keep" && list.length) box.h = Math.max(box.h, ...list.map((n) => rel.get(n.id).y + n.h + L.PAD));
         held.set(f, rel);
       }
-      const unitOf = (id) => (home.has(id) && held.has(home.get(id)) ? home.get(id) : id), ids = units.concat(loose);
+      const unitOf = (id) => (home.has(id) && held.has(home.get(id)) ? home.get(id) : id), every = units.concat(loose);
+      // unlinked free cards that stood wholly above or below everything else are the header and the footer: the shape is
+      // built from the rest, and they are laid across the top and the bottom of it
+      const tied = new Set(); for (const e of edges) { tied.add(e.a); tied.add(e.b); }
+      let top = [], bottom = [];
+      if (whole) {
+        const free = loose.filter((i) => !home.has(i) && !tied.has(i) && i !== main), core = every.filter((i) => !free.includes(i));
+        if (core.length > 1) { const y1 = Math.min(...core.map((i) => by.get(i).y)), y2 = Math.max(...core.map((i) => by.get(i).y + by.get(i).h)), mid = (i) => by.get(i).y + by.get(i).h / 2; top = free.filter((i) => mid(i) < y1); bottom = free.filter((i) => mid(i) > y2); }
+      }
+      const banded = new Set(top.concat(bottom)), ids = every.filter((i) => !banded.has(i));
       const seen = new Set(), links = [];
       for (const e of edges) { const a = unitOf(e.a), b = unitOf(e.b), k = a + ">" + b; if (a !== b && !seen.has(k)) { seen.add(k); links.push({ id: e.id, a, b }); } }
       // the whole board is one block; of a chosen part, what lies in one frame is arranged in that frame and never leaves it
@@ -113,6 +129,14 @@
         }
         for (const id of batch) { const p = shaped.pos.get(id); set(id, { x: (whole ? x0 : bx) + p.x, y: (whole ? y0 : byy) + dy + p.y }); const rel = held.get(id); if (rel) for (const [cid, r] of rel) { if (at.get(cid).locked) continue; set(cid, { x: (whole ? x0 : bx) + p.x + r.x, y: (whole ? y0 : byy) + dy + p.y + r.y }); out.members.set(cid, id); } }
       }
+      if (banded.size) {
+        const gap = Math.round(36 * o.space), x1 = Math.min(...ids.map((i) => at.get(i).x)), y1 = Math.min(...ids.map((i) => at.get(i).y)), x2 = Math.max(...ids.map((i) => at.get(i).x + at.get(i).w)), y2 = Math.max(...ids.map((i) => at.get(i).y + at.get(i).h));
+        const lay = (list, above) => {
+          if (!list.length) return; const row = list.slice().sort((a, b) => by.get(a).x - by.get(b).x).map((i) => at.get(i)), total = row.reduce((a, n) => a + n.w, 0) + gap * (row.length - 1), high = Math.max(...row.map((n) => n.h));
+          let x = (x1 + x2) / 2 - total / 2; for (const n of row) { set(n.id, { x, y: above ? y1 - gap - high : y2 + gap }); x += n.w + gap; }
+        };
+        lay(top, true); lay(bottom, false);
+      }
       if (whole) for (const id of loose) if (home.has(id)) out.members.set(id, home.get(id));
     } else if (moving) for (const id of loose) set(id, {});
     function shift(dx, dy) { for (const [id, p] of out.pos) { p.x += Math.round(dx); p.y += Math.round(dy); Object.assign(at.get(id), p); } }
@@ -121,6 +145,30 @@
     if (main && type !== "keep" && type !== "origin" && out.pos.has(main)) {
       const dx = by.get(main).x - out.pos.get(main).x, dy = by.get(main).y - out.pos.get(main).y;
       if (dx || dy) for (const [id, p] of out.pos) { p.x += Math.round(dx); p.y += Math.round(dy); const n = at.get(id); n.x = p.x; n.y = p.y; }
+    }
+
+    // when only sizes changed, the cards stay in their places: inside each frame a card that grew pushes its neighbours
+    // down (or to the right, if they stood beside it), and the frame is then drawn closely round them again
+    if (type === "keep" && o.size !== "keep" && out.pos.size) {
+      const touch = (p, q, gap) => p.x < q.x + q.w + gap && p.x + p.w + gap > q.x && p.y < q.y + q.h + gap && p.y + p.h + gap > q.y;
+      const houses = new Map(); for (const n of work) if (!n.group && !view.hidIn(n.id)) { const k = home.get(n.id) || ""; if (!houses.has(k)) houses.set(k, []); houses.get(k).push(n); }
+      for (const [key, list] of houses) {
+        list.sort((p, q) => by.get(p.id).y - by.get(q.id).y || by.get(p.id).x - by.get(q.id).x);
+        const placed = [];
+        for (const n of list) {
+          for (let i = 0; i < 100 && !n.locked; i++) {
+            const w = placed.find((q) => touch(n, q, 10) && !touch(by.get(n.id), by.get(q.id), 0)); if (!w) break;
+            const beside = by.get(n.id).x >= by.get(w.id).x + by.get(w.id).w - 4 && by.get(n.id).y < by.get(w.id).y + by.get(w.id).h * 0.5;
+            if (beside) n.x = w.x + w.w + 24; else n.y = w.y + w.h + 24;
+          }
+          placed.push(n); if (out.pos.has(n.id) || n.x !== by.get(n.id).x || n.y !== by.get(n.id).y) set(n.id, {});
+        }
+        const g = key && at.get(key);
+        if (g && !g.locked && list.some((n) => out.pos.has(n.id))) {
+          const x1 = Math.min(...list.map((n) => n.x)) - L.PAD, y1 = Math.min(...list.map((n) => n.y)) - L.HEAD, x2 = Math.max(...list.map((n) => n.x + n.w)) + L.PAD, y2 = Math.max(...list.map((n) => n.y + n.h)) + L.PAD;
+          set(g.id, { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }); for (const n of list) out.members.set(n.id, key);
+        }
+      }
     }
 
     // a frame that stayed in place grows around cards of its own that moved
@@ -330,7 +378,7 @@
     // ================= tab: looks
     const look = section("look", "Карточки");
     label(look, "Размеры").classList.add("is-first"); seg(look, "size", [["grow", "Сохранять"], ["keep", "Строго как есть"], ["fit", "По тексту"]]);
-    look.createDiv({ cls: "osb-lp-hint", text: "«Сохранять»: ваши размеры остаются, карточка растёт, только если текст не помещается." });
+    look.createDiv({ cls: "osb-lp-hint", text: "«Сохранять»: ваши размеры остаются, карточка растёт, только если текст не помещается. «По тексту»: ширина и высота подбираются под содержимое." });
     label(look, "Ширина"); seg(look, "width", [[0, "Как есть"], [240, "Узкие"], [320, "Средние"], [440, "Широкие"]]);
     label(look, "Цвет"); swatches(look, "ccolor", [["keep", "Как есть"], ["frame", "По рамкам"], ["level", "По уровням"], ["branch", "По веткам"], ["none", "Без цвета"]]);
     const lines = section("look", "Стрелки");
@@ -353,10 +401,16 @@
     const none = paintRow.createEl("button", { cls: "osb-lp-dot is-none", attr: { title: "Убрать цвет", "data-paint": "" } }); none.onclick = () => recolor("");
     const own = paintRow.createEl("input", { cls: "osb-lp-own", attr: { type: "color", title: "Свой цвет" } }); own.value = "#b07a52"; own.addEventListener("change", () => recolor(own.value));
 
+    // where every card stood before any tool moved it: the original view if the board still remembers it, else the view
+    // the panel was opened on
+    const start = (() => { const known = originOf(view); return new Map(Array.from(view.yn.entries(), ([id, m]) => [id, (known && known.get(id)) || { x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h") }])); })();
+    let layered = false;
+    const keepStart = () => { for (const [id, m] of view.yn.entries()) { const q = start.get(id); if (q) m.set("lo", [q.x, q.y, q.w, q.h, m.get("x"), m.get("y"), m.get("w"), m.get("h")].map(Math.round).join(",")); } };
+
     const alignSec = section("tools", "Выровнять выбранные");
     const align = (kind) => {
       const ids = targets(true).filter((i) => !view.yn.get(i).get("locked")); if (ids.length < 2 || (!o.picked.size && kind !== "snap")) { new api.Notice("Выберите хотя бы две карточки"); return; }
-      const list = ids.map((i) => { const m = view.yn.get(i); return { id: i, m, x: m.get("x"), y: m.get("y"), w: m.get("w"), h: view.effH(m) }; });
+      const list = ids.map((i) => { const m = view.yn.get(i), q = (!layered && start.get(i)) || { x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h") }; return { id: i, m, x: q.x, y: q.y, w: q.w, h: m.get("fold") ? view.effH(m) : q.h, from: q }; });
       const min = (k) => Math.min(...list.map((n) => n[k])), mid = (l) => { const v = l.slice().sort((a, b) => a - b); return v[v.length >> 1]; };
       const put = new Map(list.map((n) => [n.id, {}])), set1 = (n, k, v) => { put.get(n.id)[k] = Math.round(v); };
       if (kind === "left") for (const n of list) set1(n, "x", min("x"));
@@ -370,11 +424,20 @@
       else if (kind === "spreadx" || kind === "spready") { const k = kind === "spreadx" ? "x" : "y", size = k === "x" ? "w" : "h", sorted = list.slice().sort((a, b) => a[k] - b[k]); const span = sorted[sorted.length - 1][k] + sorted[sorted.length - 1][size] - sorted[0][k], free = span - sorted.reduce((a, n) => a + n[size], 0), gap = sorted.length > 1 ? Math.max(12, free / (sorted.length - 1)) : 0; let at = sorted[0][k]; for (const n of sorted) { set1(n, k, at); at += n[size] + gap; } }
       // cards that almost line up are lined up: nothing travels farther than a few dozen points
       else if (kind === "snap") { for (const k of ["x", "y"]) { const sorted = list.slice().sort((a, b) => a[k] - b[k]); let run = [sorted[0]]; const close = () => { if (run.length > 1) { const v = mid(run.map((n) => n[k])); for (const n of run) set1(n, k, v); } }; for (const n of sorted.slice(1)) { if (n[k] - run[0][k] <= 40) run.push(n); else { close(); run = [n]; } } close(); } }
-      edit(() => { for (const n of list) { const q = put.get(n.id); for (const k in q) if (n.m.get(k) !== q[k]) n.m.set(k, q[k]); } view.refitFrames(ids); }, true);
+      // each card takes its starting place with this one change; the frames around them are measured from their own start too
+      const frames = new Set(ids.map((i) => view.yn.get(i).get("frame")).filter((f) => f && view.yn.get(f)));
+      edit(() => {
+        for (const n of list) { const q = Object.assign({ x: n.from.x, y: n.from.y, w: n.from.w }, n.m.get("fold") ? {} : { h: n.from.h }, put.get(n.id)); for (const k in q) if (n.m.get(k) !== Math.round(q[k])) n.m.set(k, Math.round(q[k])); }
+        if (!layered) for (const f of frames) { const m = view.yn.get(f), q = start.get(f); if (q) for (const k of ["x", "y", "w", "h"]) if (m.get(k) !== q[k]) m.set(k, q[k]); }
+        view.refitFrames(ids);
+        keepStart();
+      }, true);
     };
     const grid = alignSec.createDiv({ cls: "osb-lp-align" });
     for (const [kind, tip, icon] of [["left", "По левому краю", "lucide-align-start-vertical"], ["centerx", "По центру по горизонтали", "lucide-align-center-vertical"], ["right", "По правому краю", "lucide-align-end-vertical"], ["top", "По верхнему краю", "lucide-align-start-horizontal"], ["centery", "По центру по вертикали", "lucide-align-center-horizontal"], ["bottom", "По нижнему краю", "lucide-align-end-horizontal"], ["spreadx", "Равные промежутки по горизонтали", "lucide-align-horizontal-distribute-center"], ["spready", "Равные промежутки по вертикали", "lucide-align-vertical-distribute-center"], ["samew", "Одинаковая ширина", "lucide-move-horizontal"], ["sameh", "Одинаковая высота", "lucide-move-vertical"]]) { const b = grid.createEl("button", { attr: { title: tip, "aria-label": tip, "data-align": kind } }); api.setIcon(b, icon); b.onclick = () => align(kind); }
     const snapBtn = alignSec.createEl("button", { cls: "osb-lp-wide", text: "Подравнять почти ровные ряды и колонки", attr: { "data-align": "snap" } }); snapBtn.onclick = () => align("snap");
+    { const l = alignSec.createEl("label", { cls: "osb-pvck osb-lp-layer" }), box = l.createEl("input", { attr: { type: "checkbox" } }); l.createSpan({ cls: "osb-pvsw" }); l.createSpan({ text: "Накладывать на предыдущее" }); box.onchange = () => { layered = box.checked; hint.setText(text()); };
+      const text = () => (layered ? "Каждая кнопка меняет то, что получилось после прошлой." : "Каждая кнопка считает от исходного вида: прошлая проба заменяется новой."); const hint = alignSec.createDiv({ cls: "osb-lp-hint", text: text() }); }
 
     const arrowSec = section("tools", "Пучки стрелок");
     // without a choice: the real fans (three arrows and more); a board that has none gets its cards with two

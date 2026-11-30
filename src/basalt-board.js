@@ -929,6 +929,33 @@
       }
       layEdges() { return Array.from(this.ye.entries(), ([id, e]) => ({ id, a: e.get("a"), b: e.get("b") })); }
       // the height each card needs to show all of its text, measured with the board's own styles
+      // for "по тексту": a width and a height together. Short notes become narrow, long ones wide, none a ribbon or a pillar
+      async fitSizes(ids) {
+        const want = new Map(), host = this.world.createDiv({ cls: "osb-card" }); host.style.cssText = "position:absolute;left:-100000px;top:0;visibility:hidden;height:auto;min-height:0;display:block";
+        const md = host.createDiv({ cls: "osb-md markdown-rendered" }); md.style.cssText = "position:static;height:auto;max-height:none;min-height:0;flex:none;overflow:visible;display:flow-root";
+        const tall = () => Math.ceil(Math.max(md.offsetHeight, md.scrollHeight));
+        try {
+          let n = 0; for (const id of ids) {
+            const m = this.yn.get(id); if (!m || m.get("group") || m.get("img") || m.get("fold") || m.get("locked")) continue; const txt = m.get("text") ? m.get("text").toString() : ""; if (!txt.trim()) continue;
+            md.empty(); try { const R = api.MarkdownRenderer; if (R && R.renderMarkdown) await R.renderMarkdown(txt.slice(0, 20000), md, this.path || "", this); else md.setText(txt); } catch (er) { md.setText(txt); }
+            // room under the last line for the tab of a branch, which sits on the card's lower edge
+            const foot = this.links().out.get(id) ? 16 : 10;
+            // how wide the text would be if no line had to wrap
+            host.style.width = "max-content"; const natural = Math.ceil(md.getBoundingClientRect().width / Math.max(0.01, this.cam.k)) + 4;
+            const widest = Math.max(220, Math.min(520, natural)), widths = []; for (let w = 220; w < widest; w += 20) widths.push(w); widths.push(widest);
+            let best = null;
+            for (const w of widths) {
+              host.style.width = w + "px"; const h = Math.max(76, tall() + 22 + foot), ratio = h / w;
+              // the least paper, in a card a little wider than tall
+              const score = w * h * (1 + 1.4 * Math.max(0, ratio - 0.82) + 0.7 * Math.max(0, 0.42 - ratio)) + (md.scrollWidth > md.clientWidth + 1 ? 1e9 : 0);
+              if (!best || score < best.score) best = { score, w, h };
+            }
+            want.set(id, { w: Math.ceil(best.w / 10) * 10, h: 0 }); host.style.width = want.get(id).w + "px"; want.get(id).h = Math.min(1400, Math.max(76, tall() + 22 + foot));
+            if (++n % 25 === 0) await new Promise((r) => setTimeout(r, 0));
+          }
+        } finally { host.remove(); }
+        return want;
+      }
       async fitHeights(ids, widths) {
         const want = new Map(), host = this.world.createDiv({ cls: "osb-card" }); host.style.cssText = "position:absolute;left:-100000px;top:0;visibility:hidden;height:auto;min-height:0;display:block";
         const md = host.createDiv({ cls: "osb-md markdown-rendered" }); md.style.cssText = "position:static;height:auto;max-height:none;min-height:0;flex:none;overflow:visible;display:flow-root";
@@ -938,7 +965,7 @@
             host.style.width = ((widths && widths.get(id)) || m.get("w")) + "px"; md.empty();
             try { const R = api.MarkdownRenderer; if (R && R.renderMarkdown) await R.renderMarkdown(txt.slice(0, 20000), md, this.path || "", this); else md.setText(txt); } catch (er) { md.setText(txt); }
             // offsetHeight is in the board's own units whatever the zoom; the card adds its head (22) and its border
-            want.set(id, Math.max(72, Math.min(1400, Math.ceil(Math.max(md.offsetHeight, md.scrollHeight)) + 22 + 6)));
+            want.set(id, Math.max(72, Math.min(1400, Math.ceil(Math.max(md.offsetHeight, md.scrollHeight)) + 22 + (this.links().out.get(id) ? 14 : 6))));
             if (++n % 40 === 0) await new Promise((r) => setTimeout(r, 0));
           }
         } finally { host.remove(); }
@@ -1216,6 +1243,13 @@
         const ghosts = new Map(); if (cards.size <= 400) for (const id of cards.keys()) ghosts.set(id, this.els.get(id).el);
         return { cards, links, ghosts };
       }
+      // A card that was small for a moment (mid-movement, mid-resize) grows a scroll bar; the bar narrows the text, the
+      // narrower text is taller, and so the bar stays although everything fits without it. Laying the text out once
+      // with no bar breaks the circle: it comes back only if the text really does not fit.
+      resettle(e) {
+        const md = e && !e.lite && e.mdEl; if (!md || e._settling) return; e._settling = true;
+        requestAnimationFrame(() => { e._settling = false; if (!md.isConnected || this._an) return; md.style.overflow = "hidden"; void md.offsetHeight; md.style.overflow = ""; });
+      }
       putGeo(id, q) {
         const g = this.geo.get(id); if (!g) return; g.x = q.x; g.y = q.y; g.w = q.w; g.h = q.h; const e = this.els.get(id);
         if (e) { const s = e.el.style; s.left = q.x + "px"; s.top = q.y + "px"; s.width = q.w + "px"; s.height = q.h + "px"; e.gx = q.x; e.gy = q.y; e.gw = q.w; e.gh = q.h; }
@@ -1225,7 +1259,7 @@
         for (const id of Array.from(all)) for (const eid of this.adj.get(id) || []) { const r = this.eg.get(eid), g = r && this.geo.get(r.a); if (g && g.m.get("comb")) all.add(r.a); }
         for (const id of all) for (const eid of this.adj.get(id) || []) { if (done.has(eid)) continue; done.add(eid); const r = this.eg.get(eid), el = this.edgeEls.get(eid); if (!r) continue; r.bb = null; if (el) this.drawEdge(eid, r, el); else r.dirty = true; }
       }
-      animEnd() { const a = this._an; if (!a) return; this._an = null; cancelAnimationFrame(a.raf); clearTimeout(a.guard); for (const [id, t] of a.list) { this.putGeo(id, t.to); const e = this.els.get(id); if (e) e.el.style.opacity = ""; } for (const el of a.ghosts) el.remove(); this.redrawLinksOf(a.list.keys()); }
+      animEnd() { const a = this._an; if (!a) return; this._an = null; cancelAnimationFrame(a.raf); clearTimeout(a.guard); for (const [id, t] of a.list) { this.putGeo(id, t.to); const e = this.els.get(id); if (e) { e.el.style.opacity = ""; this.resettle(e); } } for (const el of a.ghosts) el.remove(); this.redrawLinksOf(a.list.keys()); }
       playFrom(before) {
         const list = new Map(), vanish = [], shown = (id) => !this.hidIn(id), { into, out } = this.links();
         // where hidden cards go and come from: the tab of a folded card, the header of a folded frame
@@ -1341,7 +1375,7 @@
       syncCard(id, m, e, mask) {
         const g = this.geo.get(id), s = e.el.style; if (!g) return;
         { const gone = this.hidIn(id) ? "none" : ""; if (s.display !== gone) s.display = gone; }
-        if (mask & 1) { if (e.gx !== g.x) { s.left = g.x + "px"; e.gx = g.x; } if (e.gy !== g.y) { s.top = g.y + "px"; e.gy = g.y; } if (e.gw !== g.w) { s.width = g.w + "px"; e.gw = g.w; } const h = g.grp ? g.h : m.get("h"); if (e.gh !== h) { s.height = h + "px"; e.gh = h; } }
+        if (mask & 1) { if (e.gx !== g.x) { s.left = g.x + "px"; e.gx = g.x; } if (e.gy !== g.y) { s.top = g.y + "px"; e.gy = g.y; } if (e.gw !== g.w) { s.width = g.w + "px"; e.gw = g.w; } const h = g.grp ? g.h : m.get("h"); if (e.gh !== h) { s.height = h + "px"; e.gh = h; } this.resettle(e); }
         if (mask & 4) {
           const locked = !!m.get("locked"), cl = e.el.classList; cl.toggle("is-locked", locked); cl.toggle("is-group", g.grp); cl.toggle("is-fold", m.get("group") ? this.foldedM(m) : !!m.get("fold")); this.frameButton(id, m, e); this.branchButton(id, m, e); const col = g.col; if (e.gc !== col) { e.gc = col; s.setProperty("--card", col || "var(--background-modifier-border)"); cl.toggle("has-color", !!col); }
           if (!e.lite) {
@@ -1352,7 +1386,7 @@
             { const im = m.get("img") || ""; if (im && !e.img) { e.img = document.createElement("img"); e.img.className = "osb-img"; e.img.draggable = false; e.img.decoding = "async"; e.el.insertBefore(e.img, e.ta); } if (e.img) { if (!im) { e.img.remove(); e.img = null; } else if (e.img.dataset.s !== String(im.length)) { e.img.src = im; e.img.dataset.s = String(im.length); } } cl.toggle("has-img", !!im); }
           }
         }
-        if (!e.lite && (mask & 2)) { this.renderMd(id); const txt = m.get("text").toString(); if (e.ta.value !== txt) { const f = document.activeElement === e.ta, p = e.ta.selectionStart; e.ta.value = txt; if (f) { try { e.ta.setSelectionRange(Math.min(p, txt.length), Math.min(p, txt.length)); } catch (er) { /* ok */ } } } }
+        if (!e.lite && (mask & 2)) { this.renderMd(id); this.resettle(e); const txt = m.get("text").toString(); if (e.ta.value !== txt) { const f = document.activeElement === e.ta, p = e.ta.selectionStart; e.ta.value = txt; if (f) { try { e.ta.setSelectionRange(Math.min(p, txt.length), Math.min(p, txt.length)); } catch (er) { /* ok */ } } } }
       }
       fillCard(id, rec) {
         const el = rec.el, M = () => this.yn.get(id);

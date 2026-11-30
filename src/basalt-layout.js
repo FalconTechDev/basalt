@@ -7,7 +7,7 @@
 (() => {
   "use strict";
   const PAD = 24, HEAD = 64;
-  let GAP = 28, COLGAP = 24, BLOCKGAP = 48, BANDGAP = 48, LAYERGAP = 96;
+  let GAP = 24, COLGAP = 24, BLOCKGAP = 36, BANDGAP = 36, LAYERGAP = 76;
   // the distances between cards and blocks, scaled by one number chosen in the layout panel
   const spaced = (k, fn) => { const keep = [GAP, COLGAP, BLOCKGAP, BANDGAP, LAYERGAP]; k = Math.max(0.5, Math.min(3, +k || 1)); [GAP, COLGAP, BLOCKGAP, BANDGAP, LAYERGAP] = keep.map((v) => Math.round(v * k)); try { return fn(); } finally { [GAP, COLGAP, BLOCKGAP, BANDGAP, LAYERGAP] = keep; } };
   const SHAPES = { wide: { w: 1700, h: 860, rows: 3 }, square: { w: 1200, h: 1200, rows: 5 }, phone: { w: 390, h: 800, rows: 99 } };
@@ -190,7 +190,7 @@
       const rowH = Math.max(...r.map((b) => b.h)), rowW = r.reduce((s, b) => s + b.w, 0) + BLOCKGAP * (r.length - 1);
       // rows end flush: the frames of a short row share the spare width, their cards stay centred inside
       const framed = r.filter((b) => b.src.frame).length, spare = total - rowW, share = framed ? spare / framed : 0;
-      const flush = share > 0 && r.every((b) => !b.src.frame || share <= b.w * 0.45);
+      const flush = share > 0 && r.every((b) => !b.src.frame || share <= Math.min(b.w * 0.12, 90));
       if (flush) for (const b of r) if (b.src.frame) { b.w += share; b.put = b.put.map(([id, px, py]) => [id, px + share / 2, py]); }
       let x = flush ? 0 : Math.max(0, spare / 2);
       for (const b of r) {
@@ -409,26 +409,72 @@
     }
     const pos = new Map(); for (const id of q) { const n = by.get(id), r = radius[depth.get(id)], a = angle.get(id); pos.set(id, { x: Math.cos(a) * r * 1.2 - n.w / 2, y: Math.sin(a) * r - n.h / 2 }); }
     unstack(comp, pos, gap);
+    tighten(comp, pos, root, gap);
     return boxed(comp, pos);
+  }
+  // each card, nearest first, slides toward the centre card while it keeps its distance from all the others
+  function tighten(list, pos, rootId, gap) {
+    const by = new Map(list.map((n) => [n.id, n])), r = by.get(rootId), c = { x: pos.get(rootId).x + r.w / 2, y: pos.get(rootId).y + r.h / 2 };
+    const centre = (n) => ({ x: pos.get(n.id).x + n.w / 2, y: pos.get(n.id).y + n.h / 2 }), far = (n) => Math.hypot(centre(n).x - c.x, centre(n).y - c.y);
+    const free = (n, x, y) => list.every((o) => { if (o === n) return true; const q = pos.get(o.id); return x >= q.x + o.w + gap - 0.5 || x + n.w + gap - 0.5 <= q.x || y >= q.y + o.h + gap - 0.5 || y + n.h + gap - 0.5 <= q.y; });
+    for (let pass = 0; pass < 3; pass++) for (const n of list.filter((q) => q.id !== rootId).sort((a, b) => far(a) - far(b))) {
+      const p = pos.get(n.id), from = centre(n); let lo = 0, hi = 1;
+      for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2, x = c.x + (from.x - c.x) * (1 - mid) - n.w / 2, y = c.y + (from.y - c.y) * (1 - mid) - n.h / 2; if (free(n, x, y)) lo = mid; else hi = mid; }
+      if (lo > 0.001) { p.x = c.x + (from.x - c.x) * (1 - lo) - n.w / 2; p.y = c.y + (from.y - c.y) * (1 - lo) - n.h / 2; }
+    }
   }
   function tree(comp, edges, down) {
     const list = down ? comp.map((n) => ({ id: n.id, x: n.y, y: n.x, w: n.h, h: n.w })) : comp;
     const b = layered(list, edges), pos = new Map(b.put.map(([id, x, y]) => [id, down ? { x: y, y: x } : { x, y }]));
     return boxed(comp, pos);
   }
-  function circle(list, edges, gap) {
-    const order = follow(reading(list), edges), total = order.reduce((s, n) => s + size(n) + gap, 0), r = Math.max(total / (2 * Math.PI), Math.max(...order.map(size)));
-    const pos = new Map(); let at = 0;
-    for (const n of order) { const part = size(n) + gap, a = -Math.PI / 2 + (2 * Math.PI * (at + part / 2)) / total; at += part; pos.set(n.id, { x: Math.cos(a) * r * 1.25 - n.w / 2, y: Math.sin(a) * r - n.h / 2 }); }
-    unstack(order, pos, gap);
-    return boxed(order, pos);
+  function circle(list, edges, gap, mainId) {
+    // the main card, or the one most cards hang on, stands in the middle; the rest go round it in the order of their links
+    const degree = new Map(list.map((n) => [n.id, 0])); for (const e of edges) { if (degree.has(e.a) && degree.has(e.b) && e.a !== e.b) { degree.set(e.a, degree.get(e.a) + 1); degree.set(e.b, degree.get(e.b) + 1); } }
+    const busiest = list.slice().sort((a, b) => degree.get(b.id) - degree.get(a.id))[0];
+    const hub = list.find((n) => n.id === mainId) || (list.length > 3 && degree.get(busiest.id) >= Math.max(3, (list.length - 1) * 0.6) ? busiest : null);
+    const order = follow(reading(list.filter((n) => n !== hub)), edges), pos = new Map();
+    if (hub) pos.set(hub.id, { x: -hub.w / 2, y: -hub.h / 2 });
+    if (!order.length) return boxed(list, pos);
+    const apart = (a, p, b, q) => p.x >= q.x + b.w + gap || p.x + a.w + gap <= q.x || p.y >= q.y + b.h + gap || p.y + a.h + gap <= q.y;
+    const STRETCH = 1.35, at = (n, R, t) => ({ x: Math.cos(t) * R * STRETCH - n.w / 2, y: Math.sin(t) * R - n.h / 2 });
+    const TAU = Math.PI * 2, START = -Math.PI / 2;
+    // goes round at radius R giving every card the first angle at which it touches nobody; extra spreads them evenly
+    const around = (R, extra) => {
+      const placed = []; let t = START;
+      for (let i = 0; i < order.length; i++) {
+        const n = order[i];
+        const clear = (a) => { const p = at(n, R, a); if (hub && !apart(n, p, hub, pos.get(hub.id))) return false; return placed.every((q) => apart(n, p, q.n, q.p)); };
+        if (i) { const step = Math.min(0.02, 14 / (R * STRETCH)); let a = t + extra; while (!clear(a) && a < START + TAU) a += step; if (a >= START + TAU) return null; let lo = Math.max(t, a - step), hi = a; for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2; if (clear(m)) hi = m; else lo = m; } t = hi; } else if (!clear(t)) return null;
+        placed.push({ n, p: at(n, R, t), t });
+      }
+      return placed;
+    };
+    let lo = Math.max(...order.map((n) => n.h)) / 2, hi = Math.max(lo * 2, order.reduce((a, n) => a + size(n) + gap, 0) / 3);
+    for (let i = 0; i < 12 && !around(hi, 0); i++) hi *= 1.5;
+    for (let i = 0; i < 22 && hi - lo > 4; i++) { const m = (lo + hi) / 2; if (around(m, 0)) hi = m; else lo = m; }
+    // what is left of the full turn is shared out between the neighbours
+    let best = around(hi, 0), a = 0, b = TAU / order.length;
+    for (let i = 0; best && i < 20; i++) { const m = (a + b) / 2, got = around(hi, m); const last = got && got[got.length - 1]; if (got && last.t + m <= START + TAU + 0.001 && (got.length < 2 || apart(last.n, last.p, got[0].n, got[0].p))) { best = got; a = m; } else b = m; }
+    if (!best) { const b2 = even(list, edges); return b2; }
+    for (const q of best) pos.set(q.n.id, q.p);
+    return boxed(list, pos);
   }
   function even(list, edges, columns) {
-    const order = follow(reading(list), edges), cols = Math.max(1, Math.min(order.length, columns || Math.ceil(Math.sqrt(order.length * 1.4))));
-    const widths = []; order.forEach((n, i) => { widths[i % cols] = Math.max(widths[i % cols] || 0, n.w); });
-    const pos = new Map(); let y = 0;
-    for (let i = 0; i < order.length; i += cols) { const row = order.slice(i, i + cols); let x = 0; row.forEach((n, k) => { pos.set(n.id, { x: x + (widths[k] - n.w) / 2, y }); x += widths[k] + COLGAP; }); y += Math.max(...row.map((n) => n.h)) + GAP; }
-    return boxed(order, pos);
+    const order = follow(reading(list), edges);
+    const stack = (cols) => {
+      const column = Array.from({ length: cols }, () => ({ h: 0, w: 0, items: [] }));
+      // reading order goes along the top, then each next card goes to the column that ends highest (leftmost of equals)
+      for (const n of order) { let to = column[0]; for (const k of column) if (k.h < to.h - 24) to = k; to.items.push([n, to.h]); to.h += n.h + GAP; to.w = Math.max(to.w, n.w); }
+      const pos = new Map(); let x = 0, h = 0;
+      for (const k of column) { if (!k.items.length) continue; for (const [n, y] of k.items) pos.set(n.id, { x: x + (k.w - n.w) / 2, y }); x += k.w + COLGAP; h = Math.max(h, k.h - GAP); }
+      return { pos, w: x - COLGAP, h };
+    };
+    if (columns) return boxed(order, stack(Math.max(1, Math.min(order.length, columns))).pos);
+    // as many columns as let the whole grid be shown largest on a wide screen, with the least left empty
+    const area = order.reduce((a, n) => a + n.w * n.h, 0); let best = null;
+    for (let cols = 1; cols <= Math.min(order.length, 14); cols++) { const g = stack(cols), score = Math.min(1700 / Math.max(1, g.w), 860 / Math.max(1, g.h)) * (0.75 + 0.25 * Math.min(1, area / Math.max(1, g.w * g.h))); if (!best || score > best.score + 1e-9) best = { score, g }; }
+    return boxed(order, best.g.pos);
   }
   // the tree seen from one card: along the arrows first, then whatever hangs on the rest; children in their present order
   function spanning(comp, edges, rootId, down) {
@@ -509,7 +555,7 @@
       let b;
       const main = o && o.root;
       if (type === "grid") b = even(list, edges, o.columns);
-      else if (type === "circle") b = circle(list, edges, GAP);
+      else if (type === "circle") b = circle(list, edges, GAP, main);
       else if (type === "pack") { const m = pack(list, edges), pos = new Map(); for (const [id, p] of m) pos.set(id, { x: p.x, y: p.y }); b = boxed(list, pos); }
       else {
         const groups = components(list, edges), linked = groups.filter((c) => c.length > 1), loose = [].concat(...groups.filter((c) => c.length === 1));
