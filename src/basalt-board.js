@@ -84,7 +84,10 @@
         si.oninput = () => { clearTimeout(this._sT); if (this.geo && this.geo.size > 1500) this._sT = setTimeout(() => this.runSearch(0, true), 150); else this.runSearch(0, true); }; si.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.runSearch(e.shiftKey ? -1 : 1, true); } else if (e.key === "Escape") this.toggleSearch(false); };
         this.emptyEl = this.root.createDiv({ cls: "osb-empty" }); { const bx = this.emptyEl.createDiv({ cls: "osb-empty-box" }); for (const ln of ["Перетащите сюда файл или дважды щёлкните — появится карточка", "Пробел + перетаскивание — перемещение по доске", "Ctrl + колесо — масштаб, / — все действия доски"]) bx.createDiv({ text: ln }); } this.selBar = c.createDiv({ cls: "osb-sel" }); this.box = this.root.createDiv({ cls: "osb-box" });
         const bot = c.createDiv({ cls: "osb-bottom" }); this.people = bot.createDiv({ cls: "osb-people" });
-        const fe = this.feedEl = bot.createDiv({ cls: "osb-feed" }); const fh = fe.createDiv({ cls: "osb-feed-h" }); fh.createSpan({ text: "Активность" }); this.feedCount = fh.createSpan({ cls: "osb-feed-c" }); this.feedList = fe.createDiv({ cls: "osb-feed-l" });
+        const fe = this.feedEl = bot.createDiv({ cls: "osb-feed" }); const fh = fe.createDiv({ cls: "osb-feed-h" }); fh.createSpan({ text: "Активность" }); this.feedCount = fh.createSpan({ cls: "osb-feed-c" });
+        const fq = this.feedFind = fe.createEl("input", { cls: "osb-feed-q", attr: { type: "search", placeholder: "Поиск по активности", "aria-label": "Поиск по активности", spellcheck: "false" } });
+        for (const t of ["keydown", "keyup", "keypress", "paste", "copy", "cut", "pointerdown", "dblclick"]) fq.addEventListener(t, (e) => e.stopPropagation()); fq.addEventListener("input", () => this.renderFeed());
+        this.feedList = fe.createDiv({ cls: "osb-feed-l" }); this.feedList.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
         // the activity list is a pop-up: it starts folded, and a click anywhere else, Escape or the cross folds it again
         const cross = fh.createSpan({ cls: "osb-feed-x", attr: { title: "Закрыть" } }); api.setIcon(cross, "lucide-x");
         fe.classList.add("is-closed"); fh.tabIndex = 0; fh.setAttribute("role", "button"); fh.setAttribute("aria-expanded", "false");
@@ -92,7 +95,7 @@
         fh.onclick = () => feedOpen(fe.classList.contains("is-closed"));
         fh.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); fh.onclick(); } };
         this.registerDomEvent(document, "pointerdown", (e) => { if (!fe.classList.contains("is-closed") && !fe.contains(e.target)) feedOpen(false); }, true);
-        this.registerDomEvent(window, "keydown", (e) => { if (e.key !== "Escape" || fe.classList.contains("is-closed") || !fe.isShown()) return; e.preventDefault(); e.stopPropagation(); feedOpen(false); }, true);
+        this.registerDomEvent(window, "keydown", (e) => { if (e.key !== "Escape" || fe.classList.contains("is-closed") || !fe.isShown()) return; e.preventDefault(); e.stopPropagation(); const q = this.feedFind; if (q && q.value) { q.value = ""; this.renderFeed(); } else feedOpen(false); }, true);
         this.bindInput(); this.rso = new ResizeObserver(() => { const r = this.root.getBoundingClientRect(), o = this._rc, n = { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; if (o && r.width > 0 && this.cam.k) { this.cam.x += (n.cx - o.cx) / this.cam.k; this.cam.y += (n.cy - o.cy) / this.cam.k; } if (r.width > 0) this._rc = n; this.applyCam(); }); this.rso.observe(c);
       }
       // ---------- data ----------
@@ -1155,9 +1158,9 @@
       }
       renderFeedSoon() { if (this._feedRaf) return; this._feedRaf = requestAnimationFrame(() => { this._feedRaf = 0; this.renderFeed(); }); }
       renderFeed() {
-        if (!this.feedEl || !this._feed) return; const list = this.feedList; if (window.__bsBoardLog) window.__bsBoardLog.hidePop(this); list.empty(); const items = this._feed.toArray().slice(-60).reverse();
+        if (!this.feedEl || !this._feed) return; const list = this.feedList; if (window.__bsBoardLog) window.__bsBoardLog.hidePop(this); list.empty(); const log0 = window.__bsBoardLog, words = String((this.feedFind && this.feedFind.value) || "").toLowerCase().split(/\s+/).filter(Boolean), all = this._feed.toArray(), items = (words.length && log0 ? all.filter((e) => { const hay = log0.haystack(e); return words.every((w) => hay.includes(w)); }) : all.slice(-60)).reverse();
         this.feedCount.textContent = this._feed.length ? String(this._feed.length) : "";
-        if (!items.length) { list.createDiv({ cls: "osb-fe-empty", text: "Пока нет действий" }); return; }
+        if (!items.length) { list.createDiv({ cls: "osb-fe-empty", text: words.length ? "Ничего не найдено" : "Пока нет действий" }); return; }
         const log = window.__bsBoardLog;
         for (const raw of items) {
           const e = Object.assign({}, raw, { note: String(raw.note || "").replace(/(^|«)\s*#{1,6}\s+/g, "$1").replace(/\*\*|`|\[\[|\]\]/g, "") });

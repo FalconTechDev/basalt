@@ -133,6 +133,12 @@
   const TXT = { add: (e) => "новая карточка «" + e.note + "»", edit: (e) => "правка «" + e.note + "»", move: (e) => "перемещена «" + e.note + "»", color: (e) => "цвет «" + e.note + "»", del: (e) => "удалена «" + e.note + "»", link: (e) => "связь " + e.note, unlink: () => "связь удалена", revert: (e) => "откат: " + e.note };
   function label(e) { const q = Object.assign({}, e, { note: plain(e.note) }); return TXT[q.kind] ? TXT[q.kind](q) : q.kind; }
 
+  // everything a line can be found by: who, what was done, and the texts it changed, before and after
+  function haystack(e) {
+    const texts = (e.d || []).map((r) => ((r[2] && r[2].text) || "") + " " + ((r[3] && r[3].text) || "")).join(" ");
+    return (e.who + " " + label(e) + " " + texts + " " + new Date(e.t).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })).toLowerCase().replace(/ё/g, "ё");
+  }
+
   // ---------------------------------------------------------------- showing what a line changed
   // lines of two texts: the same ones are quiet, the others are marked as removed or added
   function lineDiff(x, y) {
@@ -300,5 +306,5 @@
     M.open(); await load();
   }
 
-  window.__bsBoardLog = { watch, unwatch, attach, revert, label, decorate, hidePop, historyDialog, compare, lineDiff };
+  window.__bsBoardLog = { haystack, watch, unwatch, attach, revert, label, decorate, hidePop, historyDialog, compare, lineDiff };
 })();

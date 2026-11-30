@@ -3,6 +3,8 @@
 .osb-feed:not(.is-closed) { overflow: visible; }
 .osb-feed .osb-feed-l { max-height: min(340px, 50vh); }
 .osb-fe { position: relative; }
+.osb-feed input.osb-feed-q { display: block; width: calc(100% - 20px); height: 30px; margin: 0 10px 8px; font-size: var(--font-ui-smaller); }
+.osb-feed.is-closed input.osb-feed-q { display: none; }
 .osb-fe-undo { flex: none; display: none; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -2px -3px 0 0; border-radius: var(--bs-r-ctl); color: var(--text-muted); }
 .osb-fe-undo svg { width: 14px; height: 14px; }
 .osb-fe-undo:hover { color: var(--text-normal); background: color-mix(in srgb, var(--interactive-accent) 28%, transparent); }

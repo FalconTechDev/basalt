@@ -361,10 +361,10 @@
     mainSel.createEl("option", { text: "Не выбрана", attr: { value: "" } });
     const named = Array.from(view.yn.entries()).filter(([, m]) => !m.get("group") && titleOf(m)).map(([id, m]) => [id, titleOf(m).slice(0, 40)]).sort((a, b) => a[1].localeCompare(b[1], "ru", { numeric: true }));
     for (const [id, t] of named) mainSel.createEl("option", { text: t, attr: { value: id } });
-    const aim = mainRow.createEl("button", { cls: "osb-lp-aim", attr: { title: "Указать щелчком по карточке" } }); api.setIcon(aim, "lucide-crosshair");
+    const aim = mainBox.createEl("button", { cls: "osb-lp-wide osb-lp-aim" }); api.setIcon(aim.createSpan(), "lucide-crosshair"); const aimText = aim.createSpan();
     const putMain = (id) => { if (view.ym) { if (id) view.ym.set("layoutMain", id); else view.ym.delete("layoutMain"); } view.markMain(); set({ main: id, aiming: false }); };
     mainSel.onchange = () => putMain(mainSel.value); aim.onclick = () => set({ aiming: !o.aiming });
-    syncers.push(() => { mainSel.value = o.main; aim.classList.toggle("is-on", o.aiming); });
+    syncers.push(() => { mainSel.value = o.main; aim.classList.toggle("is-on", o.aiming); aimText.setText(o.aiming ? "Щёлкните по карточке… (Esc — отмена)" : "Выбрать щелчком по доске"); root.classList.toggle("is-aiming", o.aiming); });
 
     if (frameList.length) { const box = how.createDiv(); label(box, "Карточки внутри рамок"); seg(box, "inside", [["keep", "Не трогать"], ["tidy", "Столбцами"], ["same", "Тем же типом"]]); syncers.push(() => { box.style.display = ["smart", "keep", "origin"].includes(o.type) ? "none" : ""; }); }
     const spaceBox = how.createDiv(); label(spaceBox, "Расстояния"); const slide = spaceBox.createDiv({ cls: "osb-lp-slide" }), range = slide.createEl("input", { attr: { type: "range", min: "0.5", max: "2.5", step: "0.1" } }), rv = slide.createSpan();
@@ -522,6 +522,8 @@
         if (choosing() && o.picked.has(n.id)) mk("rect", { x: n.x - 4, y: n.y - 4, width: n.w + 8, height: n.h + 8, rx: 10, class: "pv-mark" }, markLayer);
         if (o.main === n.id && o.tab === "place") mk("text", { x: n.x, y: n.y - 10, class: "pv-star" }, markLayer).textContent = "★ главная";
       }
+      const aimed = o.aiming && over ? view.layNodes().find((n) => n.id === over) : null;
+      if (aimed) mk("rect", { x: aimed.x - 5, y: aimed.y - 5, width: aimed.w + 10, height: aimed.h + 10, rx: 11, class: "pv-aim" }, markLayer);
       const made = draftCount();
       info.setText(o.aiming ? "Щёлкните по главной карточке" : made ? "Не применено: " + made : "");
       foot.classList.toggle("is-dirty", !!made);
@@ -571,6 +573,9 @@
       if (ev.shiftKey) { stop(ev); down = { area: true, at: p }; band = mk("rect", { class: "pv-lasso" }, svg); return; }
       if (n) { stop(ev); down = { id: n.id, x: ev.clientX, y: ev.clientY }; }
     };
+    let over = "";
+    const onHover = (ev) => { const n = o.aiming && onBoard(ev) ? hitOf(at(ev)) : null, id = n && !n.group ? n.id : ""; if (id !== over) { over = id; paint(); } };
+    root.addEventListener("pointermove", onHover, true);
     const onDbl = (ev) => { if (onBoard(ev) && hitOf(at(ev))) stop(ev); };
     const onMove = (ev) => { if (!down || !down.area) return; const w = at(ev), a = down.at; down.to = w; band.setAttribute("x", Math.min(a.x, w.x)); band.setAttribute("y", Math.min(a.y, w.y)); band.setAttribute("width", Math.abs(w.x - a.x)); band.setAttribute("height", Math.abs(w.y - a.y)); };
     const onUp = (ev) => {
@@ -594,7 +599,7 @@
     };
     // closes the panel. Whatever was not applied is put back
     function close(restore) {
-      if (view._pv !== st) return; discard(); view._pv = null; watched.unobserveDeep(watch); closeAsk(); svg.remove(); panel.remove(); root.classList.remove("is-laying");
+      if (view._pv !== st) return; discard(); view._pv = null; watched.unobserveDeep(watch); root.removeEventListener("pointermove", onHover, true); root.classList.remove("is-aiming"); closeAsk(); svg.remove(); panel.remove(); root.classList.remove("is-laying");
       window.removeEventListener("keydown", onKey, true); root.removeEventListener("pointerdown", onDown, true); root.removeEventListener("dblclick", onDbl, true); window.removeEventListener("pointermove", onMove, true); window.removeEventListener("pointerup", onUp, true);
       if (restore) view.camTo(camKeep);
     }
