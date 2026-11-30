@@ -71,8 +71,6 @@
 "GitHub ответил": "GitHub answered",
 "HTTP 200, но страница похожа на «не найдено»": "HTTP 200, but the page looks like \"not found\"",
 "N из M": "N of M",
-"OSINT-панель": "OSINT panel",
-"OSINT: панель (аккаунты и дорки)": "OSINT: panel (accounts and dorks)",
 "Python не найден в PATH. Установите Python и перезапустите Basalt.": "Python was not found in PATH. Install Python and restart Basalt.",
 "Roblox (по нику)": "Roblox (by username)",
 "Telegram: токен бота": "Telegram: bot token",
@@ -2348,5 +2346,14 @@
 "Случайная заметка из хранилища.": "A random note from the vault.",
 "Подсчёт слов и символов.": "Word and character count.",
 "Граф заметок, холстов и файлов проекта.": "Graph of notes, canvases and project files.",
-"Настроить": "Configure"
+"Настроить": "Configure",
+"Расширения": "Extensions",
+"Расширения: установка и управление": "Extensions: install and manage",
+"Установка из ZIP-файла, с GitHub и из списка сообщества.": "Install from a ZIP file, from GitHub or from the community list.",
+"Из ZIP-файла…": "From a ZIP file…",
+"Устанавливаются из ZIP-файла или с GitHub, без модерации. JavaScript-расширения получают полный доступ.": "Installed from a ZIP file or from GitHub, with no review. JavaScript extensions get full access.",
+"owner/repo, ссылка на GitHub или поиск по сообществу": "owner/repo, a GitHub link or a community search",
+"Пока ничего не установлено. Выберите ZIP-файл, перетащите его сюда или вставьте owner/repo.": "Nothing installed yet. Pick a ZIP file, drop it here or paste owner/repo.",
+"Установка расширения": "Installing an extension",
+"Удаление расширения": "Removing an extension"
 }

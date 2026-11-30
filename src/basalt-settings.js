@@ -206,7 +206,7 @@
     });
 
     add("plugins", "Плагины", "plug", (h) => {
-      row(h, "Каталог плагинов", "Установка из GitHub и из публичного списка сообщества. Плагины на Wasm изолированы.", button("Открыть каталог", () => window.__bsCatalog && window.__bsCatalog.open(), "mod-cta"));
+      row(h, "Расширения", "Установка из ZIP-файла, с GitHub и из списка сообщества.", button("Открыть", () => window.__bsCatalog && window.__bsCatalog.open(), "mod-cta"));
       head(h, "Установленные");
       const man = (app.plugins && app.plugins.manifests) || {};
       const ids = Object.keys(man);

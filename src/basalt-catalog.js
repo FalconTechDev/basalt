@@ -1,6 +1,7 @@
-// Plugin catalog: install plugins straight from GitHub releases, no central store.
+// Extensions: install from a ZIP file or straight from GitHub releases, no central store.
 //  - "owner/repo" or a GitHub link installs the latest release (JS plugin: main.js + manifest.json [+ styles.css],
 //    or a Wasm plugin: manifest.json with "wasm" + the .wasm file)
+//  - a ZIP with the same files (at its top or inside one folder) installs without any network
 //  - sources: any JSON file by link ([{"repo":"owner/repo","name":"...","description":"..."}]) lists plugins to pick from
 (() => {
   "use strict";
@@ -52,23 +53,74 @@
     const asset = (name) => (rel.assets || []).find((a) => a.name === name);
     const mAsset = asset("manifest.json");
     const manifest = mAsset ? JSON.parse((await get(mAsset.browser_download_url)).toString("utf8")) : await getJson(`https://raw.githubusercontent.com/${repo}/HEAD/manifest.json`);
-    if (!manifest.id || !/^[\w.-]+$/.test(manifest.id)) throw new Error("в manifest.json нет корректного id");
-    const wasm = !!manifest.wasm;
-    const main = asset(wasm ? manifest.wasm : "main.js");
-    if (!main) throw new Error(`в релизе ${rel.tag_name} нет файла ${wasm ? manifest.wasm : "main.js"}`);
-    const verb = wasm ? "Wasm-плагин (изолирован, получает только разрешённое)" : "плагин на JavaScript (получает полный доступ к приложению и файлам)";
-    if (!(await window.__bsConfirm(`Установить «${manifest.name || manifest.id}» ${manifest.version || rel.tag_name}\nиз github.com/${repo}\n\nЭто ${verb}.\nУстанавливайте только то, чему доверяете.`, { title: "Установка плагина", ok: "Установить" }))) return null;
+    return place(manifest, `из github.com/${repo}`, async (name) => { const f = asset(name); return f ? get(f.browser_download_url) : null; }, repo);
+  }
+
+  // ids and file names become paths inside the settings folder: nothing that could step out of it
+  const okName = (s) => typeof s === "string" && /^[A-Za-z0-9_][\w.-]{0,99}$/.test(s) && !s.includes("..") && !s.endsWith(".");
+
+  // `read(name)` gives a file of the extension as a Buffer, or null
+  async function place(manifest, from, read, repo) {
+    if (!manifest || !okName(manifest.id)) throw new Error("в manifest.json нет корректного id");
+    const wasm = !!manifest.wasm, mainName = wasm ? manifest.wasm : "main.js";
+    if (!okName(mainName)) throw new Error("в manifest.json неверное имя Wasm-файла");
+    const main = await read(mainName);
+    if (!main) throw new Error(`нет файла ${mainName}`);
+    const style = wasm ? null : await read("styles.css");
+    const had = !wasm && app.plugins.manifests[manifest.id];
+    const verb = wasm ? "Wasm-расширение (изолировано, получает только разрешённое)" : "расширение на JavaScript (получает полный доступ к приложению и файлам)";
+    if (!(await window.__bsConfirm(`${had ? "Обновить" : "Установить"} «${manifest.name || manifest.id}» ${manifest.version || ""}\n${from}\n\nЭто ${verb}.\nУстанавливайте только то, чему доверяете.`, { title: "Установка расширения", ok: had ? "Обновить" : "Установить" }))) return null;
     const a = app.vault.adapter, dir = (wasm ? app.vault.configDir + "/wasm-plugins/" : app.vault.configDir + "/plugins/") + manifest.id;
+    if (had && app.plugins.plugins[manifest.id]) await app.plugins.disablePlugin(manifest.id);
     if (!(await a.exists(dir))) await a.mkdir(dir).catch(async () => { await a.mkdir(dir.slice(0, dir.lastIndexOf("/"))).catch(() => {}); await a.mkdir(dir); });
+    const bytes = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
     await a.write(dir + "/manifest.json", JSON.stringify(manifest, null, 2));
-    await a.writeBinary(dir + "/" + (wasm ? manifest.wasm : "main.js"), (await get(main.browser_download_url)).buffer.slice(0));
-    const st = asset("styles.css"); if (st && !wasm) await a.write(dir + "/styles.css", (await get(st.browser_download_url)).toString("utf8"));
-    cat.repos[manifest.id] = repo; await saveCat();
+    await a.writeBinary(dir + "/" + mainName, bytes(main));
+    if (style) await a.write(dir + "/styles.css", style.toString("utf8"));
+    if (repo) cat.repos[manifest.id] = repo; else delete cat.repos[manifest.id];
+    await saveCat();
     if (wasm) { const m = { ...manifest, dir }; if (await window.__bsWasm.enable(m)) return { manifest, wasm }; return { manifest, wasm, notEnabled: true }; }
     if (!app.plugins.isEnabled()) await app.plugins.setEnable(true);
     await app.plugins.loadManifests();
     await app.plugins.enablePluginAndSave(manifest.id);
-    return { manifest, wasm };
+    return { manifest, wasm, notEnabled: !app.plugins.plugins[manifest.id] };
+  }
+
+  // ---- ZIP: just enough of the format (stored and deflated entries); nothing is ever unpacked to a path from the archive
+  const LIMIT = 40 * 1024 * 1024;
+  function readZip(buf) {
+    const zlib = window.require("zlib");
+    let end = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (buf.readUInt32LE(i) === 0x06054b50) { end = i; break; }
+    if (end < 0) throw new Error("это не ZIP-архив");
+    const count = buf.readUInt16LE(end + 10), files = new Map();
+    let at = buf.readUInt32LE(end + 16);
+    for (let n = 0; n < count; n++) {
+      if (at + 46 > buf.length || buf.readUInt32LE(at) !== 0x02014b50) throw new Error("архив повреждён");
+      const method = buf.readUInt16LE(at + 10), packed = buf.readUInt32LE(at + 20), size = buf.readUInt32LE(at + 24);
+      const nameLen = buf.readUInt16LE(at + 28), extra = buf.readUInt16LE(at + 30), comment = buf.readUInt16LE(at + 32), local = buf.readUInt32LE(at + 42);
+      const name = buf.toString("utf8", at + 46, at + 46 + nameLen).replace(/\\/g, "/");
+      files.set(name, () => {
+        if (size > LIMIT) throw new Error("файл в архиве слишком большой");
+        if (local + 30 > buf.length || buf.readUInt32LE(local) !== 0x04034b50) throw new Error("архив повреждён");
+        const from = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28), data = buf.subarray(from, from + packed);
+        if (method === 0) return Buffer.from(data);
+        if (method === 8) return zlib.inflateRawSync(data, { maxOutputLength: LIMIT });
+        throw new Error("такой способ сжатия не поддерживается");
+      });
+      at += 46 + nameLen + extra + comment;
+    }
+    return files;
+  }
+  async function installZip(buf, label) {
+    if (buf.length > LIMIT) throw new Error("архив слишком большой");
+    const files = readZip(buf);
+    const found = [...files.keys()].filter((n) => /(^|\/)manifest\.json$/.test(n) && n.split("/").length <= 2).sort((a, b) => a.length - b.length);
+    if (!found.length) throw new Error("в архиве нет manifest.json");
+    const base = found[0].slice(0, -"manifest.json".length);
+    let manifest; try { manifest = JSON.parse(files.get(found[0])().toString("utf8").replace(/^\uFEFF/, "")); } catch (e) { throw new Error("manifest.json не читается"); }
+    await loadCat();
+    return place(manifest, `из файла ${label}`, async (name) => (files.has(base + name) ? files.get(base + name)() : null), null);
   }
 
   // the public community list: every plugin people published for this plugin format, with download counts
@@ -96,29 +148,35 @@
   async function open() {
     await loadCat();
     const wrap = document.createElement("div"); wrap.className = "modal-container mod-dim";
-    wrap.innerHTML = '<div class="modal-bg"></div><div class="modal bsc"><div class="modal-close-button"></div><div class="bsc-head"><div class="bsc-title">Плагины</div><div class="bsc-sub">Установка напрямую из GitHub: без магазина и модерации. Плагины на Wasm изолированы, JS-плагины получают полный доступ.</div></div><div class="bsc-add"><input type="text" placeholder="Поиск по сообществу, либо owner/repo для прямой установки"><button class="mod-cta">Установить</button></div><div class="bsc-tabs"></div><div class="bsc-body"></div></div>';
+    wrap.innerHTML = '<div class="modal-bg"></div><div class="modal bsc"><div class="modal-close-button"></div><div class="bsc-head"><div class="bsc-title">Расширения</div><div class="bsc-sub">Устанавливаются из ZIP-файла или с GitHub, без модерации. JavaScript-расширения получают полный доступ.</div></div><div class="bsc-add"><input type="text" placeholder="owner/repo, ссылка на GitHub или поиск по сообществу"><button class="mod-cta">Установить</button><button class="bsc-zip">Из ZIP-файла…</button><input type="file" accept=".zip" hidden></div><div class="bsc-tabs"></div><div class="bsc-body"></div></div>';
     const q = (s) => wrap.querySelector(s), body = q(".bsc-body"), input = q("input");
     const prev = document.activeElement; const onEsc = (e) => { if (e.key === "Escape") close(); }; document.addEventListener("keydown", onEsc, true); const close = () => { document.removeEventListener("keydown", onEsc, true); wrap.remove(); try { prev && prev.focus && prev.focus(); } catch (e) { /* gone */ } };
     q(".modal-close-button").addEventListener("click", close); q(".modal-bg").addEventListener("click", close);
     wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
-    let tab = "community", shown = 60, lastQuery = "";
+    let tab = "installed", shown = 60, lastQuery = "";
     const tabs = q(".bsc-tabs");
     for (const [k, label] of [["installed", "Установлено"], ["community", "Сообщество"], ["catalog", "Из источников"], ["sources", "Источники"]]) { const b = document.createElement("button"); b.textContent = label; b.dataset.k = k; b.addEventListener("click", () => { tab = k; shown = 60; render(); }); tabs.appendChild(b); }
     const row = (title, sub, tag, btns) => { const r = document.createElement("div"); r.className = "bsc-row"; r.innerHTML = '<div class="bsc-i"><b></b><small></small></div>'; r.querySelector("b").textContent = title; if (tag) { const t = document.createElement("span"); t.className = "bsc-tag"; t.textContent = tag; r.querySelector("b").appendChild(t); } r.querySelector("small").textContent = sub || ""; for (const [l, fn, cls] of btns) { const b = document.createElement("button"); b.textContent = l; if (cls) b.className = cls; b.addEventListener("click", async () => { b.disabled = true; try { await fn(); } catch (e) { notice(e.message); } render(); }); r.appendChild(b); } return r; };
     const notice = (m) => { try { new window.__bsApi.Notice(m, 6000); } catch (e) { alert(m); } };
     const doInstall = async (repo) => { try { notice(`Скачиваю ${repo}…`); const r = await install(repo); if (r) notice(`«${r.manifest.name || r.manifest.id}» установлен${r.notEnabled ? ", но не включён" : " и включён"}`); } catch (e) { console.error("[catalog] install", e); notice("Не удалось установить плагин: " + ((e && /[А-Яа-я]/.test(e.message || "")) ? e.message : "нет связи с GitHub или он не ответил. Проверьте интернет и повторите") + "."); } render(); };
+    const doZip = async (file) => { try { if (!/\.zip$/i.test(file.name)) throw new Error("нужен файл .zip"); const r = await installZip(Buffer.from(await file.arrayBuffer()), file.name); if (r) { notice(`«${r.manifest.name || r.manifest.id}» установлен${r.notEnabled ? ", но не включён" : " и включён"}`); tab = "installed"; } } catch (e) { console.warn("[catalog] zip", e); notice("Не удалось установить расширение: " + ((e && /[А-Яа-я]/.test(e.message || "")) ? e.message : "файл не читается") + "."); } render(); };
+    const picker = q("input[type=file]");
+    q(".bsc-zip").addEventListener("click", () => picker.click());
+    picker.addEventListener("change", () => { const f = picker.files[0]; picker.value = ""; if (f) doZip(f); });
+    wrap.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
+    wrap.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) doZip(f); });
     async function render() {
       tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("mod-cta", b.dataset.k === tab));
       body.textContent = "…";
       const frag = document.createDocumentFragment();
       if (tab === "installed") {
         const list = await installed();
-        if (!list.length) frag.appendChild(Object.assign(document.createElement("div"), { className: "bsc-msg", textContent: "Пока ничего не установлено. Вставьте owner/repo выше." }));
+        if (!list.length) frag.appendChild(Object.assign(document.createElement("div"), { className: "bsc-msg", textContent: "Пока ничего не установлено. Выберите ZIP-файл, перетащите его сюда или вставьте owner/repo." }));
         for (const p of list) {
           const btns = [];
           btns.push([p.enabled ? "Выключить" : "Включить", async () => { if (p.kind === "wasm") { p.enabled ? await window.__bsWasm.disable(p.id) : await window.__bsWasm.enable(p.m); } else { p.enabled ? await app.plugins.disablePluginAndSave(p.id) : await app.plugins.enablePluginAndSave(p.id); } }]);
           if (p.repo) btns.push(["Обновить", async () => { await doInstall(p.repo); }]);
-          btns.push(["Удалить", async () => { if (!(await window.__bsConfirm(`Удалить плагин «${p.name || p.id}»?`, { title: "Удаление плагина", ok: "Удалить", danger: true }))) return; if (p.kind === "wasm") await window.__bsWasm.remove(p.id); else await app.plugins.uninstallPlugin(p.id); delete cat.repos[p.id]; await saveCat(); }, "mod-warning"]);
+          btns.push(["Удалить", async () => { if (!(await window.__bsConfirm(`Удалить расширение «${p.name || p.id}»?`, { title: "Удаление расширения", ok: "Удалить", danger: true }))) return; if (p.kind === "wasm") await window.__bsWasm.remove(p.id); else await app.plugins.uninstallPlugin(p.id); delete cat.repos[p.id]; await saveCat(); }, "mod-warning"]);
           frag.appendChild(row(p.name || p.id, `${p.version || ""}${p.repo ? " · github.com/" + p.repo : ""}${p.enabled ? " · включён" : " · выключен"}`, p.kind === "wasm" ? "wasm" : "js", btns));
         }
       } else if (tab === "community") {
@@ -156,15 +214,17 @@
       }
       body.textContent = ""; body.appendChild(frag);
     }
-    q(".bsc-add button").addEventListener("click", () => { const r = parseRepo(input.value); if (!r) return notice("Нужно owner/repo или ссылка на GitHub"); input.value = ""; doInstall(r); });
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !(tab === "community" && !parseRepo(input.value))) q(".bsc-add button").click(); });
+    q(".bsc-add button.mod-cta").addEventListener("click", () => { const r = parseRepo(input.value); if (!r) return notice("Нужно owner/repo или ссылка на GitHub"); input.value = ""; doInstall(r); });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !(tab === "community" && !parseRepo(input.value))) q(".bsc-add button.mod-cta").click(); });
     let typing = 0; input.addEventListener("input", () => { clearTimeout(typing); if (tab === "community") typing = setTimeout(render, 250); });
     document.body.appendChild(wrap); render(); input.focus();
   }
-  window.__bsCatalog = { open, install, parseRepo };
+  window.__bsCatalog = { open, install, installZip, parseRepo };
   const t = setInterval(() => {
     if (!(window.app && app.commands && app.workspace && app.workspace.layoutReady && window.__bsApi)) return;
     clearInterval(t);
-    app.commands.addCommand({ id: "basalt:plugin-catalog", name: "Плагины: каталог и установка из GitHub", callback: open });
+    app.commands.addCommand({ id: "basalt:plugin-catalog", name: "Расширения: установка и управление", callback: open });
+    const ribbon = app.workspace.leftRibbon;
+    if (ribbon && ribbon.addRibbonItemButton) ribbon.addRibbonItemButton("basalt:extensions", "lucide-blocks", "Расширения", open);
   }, 700);
 })();

@@ -48805,8 +48805,10 @@ function defineCommunityPlugins(host_) {
       throw err;
     }
     factory(requireShim, module, module.exports);
-    let instance = module.exports && module.exports.default ? module.exports.default : module.exports;
-    if (!instance) throw new Error("Failed to load plugin " + id + ". No exports detected.");
+    const exported = module.exports && module.exports.default ? module.exports.default : module.exports;
+    if (!exported) throw new Error("Failed to load plugin " + id + ". No exports detected.");
+    // an extension exports its class; the loader makes the object
+    const instance = typeof exported === "function" ? new exported(app, manifest) : exported;
     if (!(instance instanceof host.Plugin)) throw new Error("Failed to load plugin " + id);
     instance.app = app;
     instance.manifest = manifest;
