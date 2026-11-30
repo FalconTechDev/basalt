@@ -540,7 +540,7 @@ export function defineDailyNotesSettingTab(host) {
       setting.setName(t.format).setDesc(ng13T(host, "dailyNotes", "optionDateFormatDesc", "Format for daily note file names."));
       setting.addDropdown((dropdown) => {
         for (const fmt of NG13_DAILY_FORMATS) {
-          dropdown.addOption(fmt, ng13Moment() ? ng13Moment().format(fmt) : fmt);
+          dropdown.addOption(fmt, ng13Moment() ? ng13Moment()().format(fmt) : fmt);
         }
         dropdown.addOption("custom", t.custom);
         dropdown.setValue(NG13_DAILY_FORMATS.includes(inst.options.format) ? inst.options.format : "custom");

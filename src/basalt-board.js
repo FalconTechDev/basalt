@@ -540,7 +540,8 @@
         });
       }
       refreshBoardCards(f) {
-        this._bts = this._bts || new Map(); clearTimeout(this._bts.get(f.path)); this._bts.set(f.path, setTimeout(async () => { const ids = []; this.yn.forEach((m, id) => { if (m.get("file") === f.path) ids.push(id); }); if (!ids.length) return; const pic = await this.boardPicture(f); if (!pic) return; this.doc.transact(() => { for (const id of ids) { const m = this.yn.get(id); if (m && m.get("img") !== pic) m.set("img", pic); } }, "file-sync"); }, 600));
+        if (!this.yn) return; // the board is closed
+        this._bts = this._bts || new Map(); clearTimeout(this._bts.get(f.path)); this._bts.set(f.path, setTimeout(async () => { if (!this.yn) return; const ids = []; this.yn.forEach((m, id) => { if (m.get("file") === f.path) ids.push(id); }); if (!ids.length) return; const pic = await this.boardPicture(f); if (!pic || !this.yn) return; this.doc.transact(() => { for (const id of ids) { const m = this.yn.get(id); if (m && m.get("img") !== pic) m.set("img", pic); } }, "file-sync"); }, 600));
       }
       addFileCard(x, y, f, body) {
         const id = this.addCard(x, y, String(body || "")); if (!id) return id; const m = this.yn.get(id);
