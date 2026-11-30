@@ -72,19 +72,44 @@
     for (const r of add) { const q = by.get(r[0] + r[1]); if (!q) by.set(r[0] + r[1], r); else if (q[2] && q[3] && r[2] && r[3]) by.set(r[0] + r[1], [r[0], r[1], Object.assign({}, r[2], q[2]), Object.assign({}, q[3], r[3])]); else by.set(r[0] + r[1], [r[0], r[1], q[2], r[3]]); }
     return Array.from(by.values());
   }
-  // writes the changes into the line "q" once the action that made them has finished
+  // ---- what a line changed stays on this computer. The board file (and so everyone it is shared with or sent to) gets
+  // only the line itself: the old texts of cards must not travel with it
+  const keyOf = (view) => "board-log:" + ((view.doc && view.doc.getMap("meta").get("id")) || view.path || "");
+  function store(view) {
+    const key = keyOf(view); if (view._det && view._det.key === key) return view._det.all;
+    let all = {}; try { all = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { all = {}; }
+    view._det = { key, all }; return all;
+  }
+  // only the latest lines stay able to be taken back, and the whole of it stays small
+  function keep(view) {
+    const all = store(view); let ids = Object.keys(all).sort((a, b) => all[b].t - all[a].t);
+    for (const id of ids.slice(40)) delete all[id];
+    ids = ids.slice(0, 40);
+    for (let i = 0; i < 40; i++) {
+      const body = JSON.stringify(all);
+      if (body.length < 700000 || ids.length < 2) { try { localStorage.setItem(view._det.key, body); return; } catch (e) { if (ids.length < 2) return; } }
+      delete all[ids.pop()];
+    }
+  }
+  // a line of the list together with what this computer knows about it
+  const full = (view, e) => { const own = e.q && store(view)[e.q]; return own ? Object.assign({}, e, { d: own.d, big: own.big }) : e; };
+  // lines written with the changes inside them (an earlier build did that) are moved here and cleaned in the board
+  function clean(view) {
+    const f = view._feed; if (!f || !view.doc || view.ro) return;
+    const list = f.toArray(); if (!list.some((e) => "d" in e || "big" in e)) return;
+    const all = store(view);
+    view.doc.transact(() => { list.forEach((e, i) => { if (!("d" in e || "big" in e)) return; if (e.q && e.d) all[e.q] = { d: e.d, big: false, t: e.t }; const q = Object.assign({}, e); delete q.d; delete q.big; f.delete(i, 1); f.insert(i, [q]); }); });
+    keep(view);
+  }
+  // remembers the changes of the line "q" once the action that made them has finished
   function attach(view, q, kind, id, note) {
     setTimeout(() => {
-      const f = view._feed; if (!f || !view.doc) return;
+      if (!view.doc || !view._feed) return;
       const recs = take(view, kind, id, note); if (!recs.length) return;
-      const list = f.toArray(), i = list.findIndex((e) => e.q === q); if (i < 0) return;
-      let d = merge(list[i].d, recs), big = false;
+      const all = store(view), old = all[q];
+      let d = merge(old && old.d, recs), big = false;
       if (d.length > 400 || JSON.stringify(d).length > 120000) { d = null; big = true; }
-      view.doc.transact(() => {
-        f.delete(i, 1); f.insert(i, [Object.assign({}, list[i], { d, big })]);
-        // only the latest lines stay able to be taken back: the board file must not grow without end
-        const all = f.toArray(); for (let k = all.length - 41; k >= 0 && all[k].d; k--) { f.delete(k, 1); f.insert(k, [Object.assign({}, all[k], { d: null, big: true })]); }
-      });
+      all[q] = { d, big, t: Date.now() }; keep(view); view.renderFeedSoon();
     }, 0);
   }
 
@@ -306,5 +331,5 @@
     M.open(); await load();
   }
 
-  window.__bsBoardLog = { haystack, watch, unwatch, attach, revert, label, decorate, hidePop, historyDialog, compare, lineDiff };
+  window.__bsBoardLog = { full, clean, haystack, watch, unwatch, attach, revert, label, decorate, hidePop, historyDialog, compare, lineDiff };
 })();

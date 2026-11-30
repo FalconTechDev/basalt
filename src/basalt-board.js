@@ -8,6 +8,9 @@
   const COLORS = ["", "#e5484d", "#f59f3b", "#d6b43c", "#46a758", "#3fa7d6", "#8e6bd8"];
   const PEER = ["#e5484d", "#f59f3b", "#3fa7d6", "#46a758", "#8e6bd8", "#c0699f", "#d6b43c"];
   // Buffer (when the renderer has it) is about ten times faster than building a binary string, and big boards are mostly this
+  // What goes into the file. While the board is open, Ctrl+Z keeps the text of removed and rewritten cards inside the
+  // document; a copy of the document drops it, so a file that is sent or shared holds only what is on the board
+  const cleanState = (Y, doc) => { const copy = new Y.Doc(); try { Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc)); return Y.encodeStateAsUpdate(copy); } finally { copy.destroy(); } };
   const b64 = (u8) => { if (typeof Buffer !== "undefined") return Buffer.from(u8.buffer, u8.byteOffset, u8.length).toString("base64"); let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
   const unb64 = (s) => { if (typeof Buffer !== "undefined") { const b = Buffer.from(s, "base64"); return new Uint8Array(b.buffer, b.byteOffset, b.length); } return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); };
   const uid = () => Math.random().toString(36).slice(2, 10);
@@ -126,7 +129,7 @@
       async save() {
         if (this.sh || !this.doc || !this.path) return; const Y = window.__bsY.Y;
         const nodes = {}; this.yn.forEach((m, id) => { nodes[id] = { x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h"), color: m.get("color") || "", text: m.get("text") ? m.get("text").toString() : "", file: m.get("file") || "" }; });
-        const out = { v: 2, id: this.ym.get("id"), room: this.ym.get("room") || null, nodes, edges: this.ye.toJSON(), ydoc: "@@YDOC@@" }; const t0 = performance.now(), y64 = b64(Y.encodeStateAsUpdate(this.doc));
+        const out = { v: 2, id: this.ym.get("id"), room: this.ym.get("room") || null, nodes, edges: this.ye.toJSON(), ydoc: "@@YDOC@@" }; const t0 = performance.now(), y64 = b64(cleanState(Y, this.doc));
         // the big base64 string goes in by splicing, not through JSON.stringify (no escaping pass, one copy less)
         try { await app.vault.adapter.write(this.path, (this.yn.size > 600 ? JSON.stringify(out) : JSON.stringify(out, null, 1)).replace('"@@YDOC@@"', () => '"' + y64 + '"')); } catch (e) { console.error(e); }
         this._saveMs = performance.now() - t0;
@@ -1158,7 +1161,7 @@
       }
       renderFeedSoon() { if (this._feedRaf) return; this._feedRaf = requestAnimationFrame(() => { this._feedRaf = 0; this.renderFeed(); }); }
       renderFeed() {
-        if (!this.feedEl || !this._feed) return; const list = this.feedList; if (window.__bsBoardLog) window.__bsBoardLog.hidePop(this); list.empty(); const log0 = window.__bsBoardLog, words = String((this.feedFind && this.feedFind.value) || "").toLowerCase().split(/\s+/).filter(Boolean), all = this._feed.toArray(), items = (words.length && log0 ? all.filter((e) => { const hay = log0.haystack(e); return words.every((w) => hay.includes(w)); }) : all.slice(-60)).reverse();
+        if (!this.feedEl || !this._feed) return; const list = this.feedList; if (window.__bsBoardLog) window.__bsBoardLog.hidePop(this); list.empty(); const log0 = window.__bsBoardLog, words = String((this.feedFind && this.feedFind.value) || "").toLowerCase().split(/\s+/).filter(Boolean), all = (log0 ? (log0.clean(this), this._feed.toArray().map((e) => log0.full(this, e))) : this._feed.toArray()), items = (words.length && log0 ? all.filter((e) => { const hay = log0.haystack(e); return words.every((w) => hay.includes(w)); }) : all.slice(-60)).reverse();
         this.feedCount.textContent = this._feed.length ? String(this._feed.length) : "";
         if (!items.length) { list.createDiv({ cls: "osb-fe-empty", text: words.length ? "Ничего не найдено" : "Пока нет действий" }); return; }
         const log = window.__bsBoardLog;
