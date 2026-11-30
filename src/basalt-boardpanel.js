@@ -1,6 +1,7 @@
 // The layout panel of the board, in three tabs. "Расстановка" and "Оформление" draw the result over the board before
-// anything changes (positions from basalt-layout.js, written by the board's applyPlan). "Инструменты" work on the board
-// as it stands and take effect at once. The panel closes only when asked to.
+// anything changes (positions from basalt-layout.js, written by the board's applyPlan). "Инструменты" are seen on the
+// board at once, but are only a draft: "Применить" keeps them, leaving without it puts the board back. The panel
+// closes only when asked to, and asks before it throws anything away.
 (() => {
   "use strict";
   const NS = "http://www.w3.org/2000/svg";
@@ -390,9 +391,39 @@
 
     // ================= tab: tools. They work on the board as it stands, at once, and the panel stays
     const targets = (cardsOnly) => { const ids = o.picked.size ? Array.from(o.picked) : Array.from(view.yn.keys()); return ids.filter((i) => { const m = view.yn.get(i); return m && !view.hidIn(i) && !(cardsOnly && m.get("group")); }); };
+    // ---- the draft: what the tools changed, with the value each thing had before the panel touched it
+    const NODE_KEYS = ["x", "y", "w", "h", "color", "frame", "comb", "lo", "fold", "br"], EDGE_KEYS = ["sh", "ls", "ad", "ec", "sa", "sb", "rt", "rk"];
+    const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+    const snapshot = () => { const res = new Map(); for (const [kind, map, keys] of [["n", view.yn, NODE_KEYS], ["e", view.ye, EDGE_KEYS]]) for (const [id, m] of map.entries()) res.set(kind + id, keys.map((k) => m.get(k))); return res; };
+    const draft = new Map(); // "n<id> <key>" -> { kind, id, key, from, to }
+    const note = (before) => {
+      for (const [full, now] of snapshot()) {
+        const was = before.get(full); if (!was) continue; const kind = full[0], id = full.slice(1), keys = kind === "n" ? NODE_KEYS : EDGE_KEYS;
+        keys.forEach((key, i) => { if (same(was[i], now[i])) return; const tag = full + " " + key, entry = draft.get(tag); if (entry) { entry.to = now[i]; if (same(entry.from, entry.to)) draft.delete(tag); } else draft.set(tag, { kind, id, key, from: was[i], to: now[i] }); });
+      }
+    };
+    // runs something that changes the board and remembers what it changed
+    const track = (fn) => { const before = snapshot(), done = () => { view.flush(); note(before); }; const r = fn(); if (r && r.then) return r.then(() => { done(); }); done(); return r; };
+    const draftCount = () => new Set(Array.from(draft.values()).filter((q) => q.key !== "lo").map((q) => q.kind + q.id)).size;
+    // puts back what is still as this panel left it; what someone else changed since is not touched
+    const discard = () => {
+      if (!draft.size || !view.doc) { draft.clear(); return; }
+      view.um && view.um.stopCapturing();
+      view.doc.transact(() => { for (const q of draft.values()) { const m = (q.kind === "n" ? view.yn : view.ye).get(q.id); if (!m || !same(m.get(q.key), q.to)) continue; if (q.from === undefined) m.delete(q.key); else m.set(q.key, q.from); } });
+      view.um && view.um.stopCapturing(); draft.clear(); view._brVer = (view._brVer || 0) + 1; view.fullDirty = true; view.sync();
+    };
+    // a changed setting of placing or looks: its preview is waiting to be applied
+    let touched = false;
+    const planChanges = () => (cur && !cur.empty ? cur.pos.size + cur.colors.size + cur.edges.size : 0);
+    const waiting = () => touched && planChanges() > 0;
+
     // after a tool the picture is drawn again from the board itself
     const after = () => { view.flush(); cur = null; drawByColor(); sync(); paint(false); if (!asIs()) rebuild(false); };
-    const edit = (fn, move) => { if (move) view.animate(); view.um && view.um.stopCapturing(); view.doc.transact(fn); view.um && view.um.stopCapturing(); view.syncEdges(); after(); };
+    const edit = (fn, move) => { track(() => { if (move) view.animate(); view.um && view.um.stopCapturing(); view.doc.transact(fn); view.um && view.um.stopCapturing(); view.syncEdges(); }); after(); };
+
+    const textSec = section("tools"); const textBtn = textSec.createEl("button", { cls: "osb-lp-wide osb-lp-showtext" }); let shortIds = [];
+    const countShort = async () => { const short = await view.hiddenText(); if (view._pv !== st) return; shortIds = Array.from(short.keys()); textSec.classList.toggle("is-empty", !shortIds.length); textBtn.setText("Показать весь текст: обрезан в карточках — " + shortIds.length); };
+    textSec.classList.add("is-empty"); textBtn.onclick = () => { view.um && view.um.stopCapturing(); view.animate(); track(() => view.showAllText(shortIds)).then(() => { view.um && view.um.stopCapturing(); after(); countShort(); }); };
 
     const paintSec = section("tools", "Покрасить");
     const paintRow = paintSec.createDiv({ cls: "osb-lp-dots" });
@@ -432,6 +463,7 @@
         view.refitFrames(ids);
         keepStart();
       }, true);
+      track(() => view.showAllText(ids)).then(after);
     };
     const grid = alignSec.createDiv({ cls: "osb-lp-align" });
     for (const [kind, tip, icon] of [["left", "По левому краю", "lucide-align-start-vertical"], ["centerx", "По центру по горизонтали", "lucide-align-center-vertical"], ["right", "По правому краю", "lucide-align-end-vertical"], ["top", "По верхнему краю", "lucide-align-start-horizontal"], ["centery", "По центру по вертикали", "lucide-align-center-horizontal"], ["bottom", "По нижнему краю", "lucide-align-end-horizontal"], ["spreadx", "Равные промежутки по горизонтали", "lucide-align-horizontal-distribute-center"], ["spready", "Равные промежутки по вертикали", "lucide-align-vertical-distribute-center"], ["samew", "Одинаковая ширина", "lucide-move-horizontal"], ["sameh", "Одинаковая высота", "lucide-move-vertical"]]) { const b = grid.createEl("button", { attr: { title: tip, "aria-label": tip, "data-align": kind } }); api.setIcon(b, icon); b.onclick = () => align(kind); }
@@ -442,7 +474,7 @@
     const arrowSec = section("tools", "Пучки стрелок");
     // without a choice: the real fans (three arrows and more); a board that has none gets its cards with two
     const fans = () => { const all = targets(true); if (o.picked.size) return all.filter((i) => view.outCount(i) >= 2); const big = all.filter((i) => view.outCount(i) >= 3); return big.length ? big : all.filter((i) => view.outCount(i) >= 2); };
-    const drawBundles = bundleChooser(arrowSec, () => { const v = new Set(fans().map((i) => view.yn.get(i).get("comb") || "")); return v.size === 1 ? Array.from(v)[0] : null; }, (value) => { const ids = fans(); if (!ids.length) { new api.Notice("Нужны карточки, из которых выходит несколько стрелок"); return; } view.setComb(ids, value); after(); });
+    const drawBundles = bundleChooser(arrowSec, () => { const v = new Set(fans().map((i) => view.yn.get(i).get("comb") || "")); return v.size === 1 ? Array.from(v)[0] : null; }, (value) => { const ids = fans(); if (!ids.length) { new api.Notice("Нужны карточки, из которых выходит несколько стрелок"); return; } track(() => view.setComb(ids, value)); after(); });
     const fanHint = arrowSec.createDiv({ cls: "osb-lp-hint" }); syncers.push(() => { drawBundles(); const n = fans().length; fanHint.setText(!n ? (o.picked.size ? "У выбранных карточек нет двух выходящих стрелок" : "На доске нет карточек с несколькими стрелками") : (o.picked.size ? "Применится к выбранным карточкам: " : "Применится ко всем карточкам с несколькими стрелками: ") + n); });
     label(arrowSec, "Форма стрелок выбранного");
     const shapes = arrowSec.createDiv({ cls: "osb-lp-seg" });
@@ -454,13 +486,13 @@
 
     const more = section("tools", "Доска");
     const act = (text, icon, fn) => { const b = more.createEl("button", { cls: "osb-lp-wide" }); api.setIcon(b.createSpan(), icon); b.createSpan({ text }); b.onclick = () => fn(b); return b; };
-    act("Свернуть все ветки и рамки", "lucide-chevrons-down-up", () => { view.foldEverything(true); after(); fitNow(); });
-    act("Развернуть всё", "lucide-chevrons-up-down", () => { view.foldEverything(false); after(); fitNow(); });
-    const back = act("Вернуть исходный вид", "lucide-history", async () => { const p = await plan(view, Object.assign({}, o, { scope: "all", type: "origin", size: "keep", width: 0, ccolor: "keep", arrows: "curve", line: "keep", head: "keep", ecolor: "keep" })); view.applyPlan(p, true); cur = null; after(); fitNow(); });
+    act("Свернуть все ветки и рамки", "lucide-chevrons-down-up", () => { track(() => view.foldEverything(true)); after(); fitNow(); });
+    act("Развернуть всё", "lucide-chevrons-up-down", () => { track(() => view.foldEverything(false)); after(); fitNow(); });
+    const back = act("Вернуть исходный вид", "lucide-history", async () => { const p = await plan(view, Object.assign({}, o, { scope: "all", type: "origin", size: "keep", width: 0, ccolor: "keep", arrows: "curve", line: "keep", head: "keep", ecolor: "keep" })); track(() => view.applyPlan(p, true)); cur = null; after(); fitNow(); });
     syncers.push(() => { back.style.display = originOf(view) ? "" : "none"; });
-    if (!frameList.length) act("Раскладка по типам карточек…", "lucide-tags", (b) => { const mn = new api.Menu(), ids = o.picked.size > 1 ? Array.from(o.picked) : null; const it = (t, ic, fn) => mn.addItem((i) => i.setTitle(t).setIcon(ic).onClick(() => { fn(); after(); })); it("По типам карточек", "lucide-tags", () => view.layoutTyped({ dir: "lr", levels: view.typesList().map((q) => [q.n]), gap: "normal", order: "links" }, ids)); for (const pr of view.presetsList()) it(pr.name, "lucide-layout-template", () => view.layoutTyped(pr, ids)); it("Свои пресеты…", "lucide-sliders-horizontal", () => view.presetsDialog()); const r = b.getBoundingClientRect(); mn.showAtPosition({ x: r.left, y: r.bottom }); });
+    if (!frameList.length) act("Раскладка по типам карточек…", "lucide-tags", (b) => { const mn = new api.Menu(), ids = o.picked.size > 1 ? Array.from(o.picked) : null; const it = (t, ic, fn) => mn.addItem((i) => i.setTitle(t).setIcon(ic).onClick(() => { track(fn); after(); })); it("По типам карточек", "lucide-tags", () => view.layoutTyped({ dir: "lr", levels: view.typesList().map((q) => [q.n]), gap: "normal", order: "links" }, ids)); for (const pr of view.presetsList()) it(pr.name, "lucide-layout-template", () => view.layoutTyped(pr, ids)); it("Свои пресеты…", "lucide-sliders-horizontal", () => view.presetsDialog()); const r = b.getBoundingClientRect(); mn.showAtPosition({ x: r.left, y: r.bottom }); });
 
-    syncers.push(() => { sub.setText(o.tab === "tools" ? "Инструменты меняют доску сразу. Отменить: Ctrl+Z" : "Доска не изменится, пока не нажмёте «Применить»"); no.setText(o.tab === "tools" ? "Готово" : "Отмена"); yes.style.display = o.tab === "tools" ? "none" : ""; });
+    syncers.push(() => { sub.setText(o.tab === "tools" ? "Изменения видно сразу, но останутся они только после «Применить»" : "Доска не изменится, пока не нажмёте «Применить»"); });
 
     // ================= the picture
     const mk = (tag, at, parent) => { const el = document.createElementNS(NS, tag); for (const k in at) el.setAttribute(k, at[k]); parent.appendChild(el); return el; };
@@ -498,8 +530,9 @@
       linkLayer.classList.remove("is-in"); void svg.getBoundingClientRect(); linkLayer.classList.add("is-in");
       if (refit) fit(list.filter((n) => !view.hidIn(n.id)));
       const changed = plan1 ? plan1.pos.size + plan1.colors.size + plan1.edges.size : 0;
-      info.setText(o.aiming ? "Щёлкните по карточке, которая будет главной" : o.tab === "tools" ? (o.picked.size ? "Выбрано: " + o.picked.size : "Щёлкайте по карточкам, чтобы выбрать") : live ? "Выбрано: " + o.picked.size : !cur || cur.empty ? "Ничего не выбрано" : !changed ? "Доска уже такая" : cur.pushed ? "Соседние блоки подвинуты, чтобы ничего не накрыть" : "Передвинется или изменится в размере: " + cur.pos.size + (cur.colors.size ? " · перекрасится: " + cur.colors.size : ""));
-      yes.disabled = live || !cur || cur.empty || !changed;
+      const made = draftCount();
+      info.setText(o.aiming ? "Щёлкните по карточке, которая будет главной" : o.tab === "tools" ? (made ? "Не применено: изменено элементов — " + made : o.picked.size ? "Выбрано: " + o.picked.size : "Щёлкайте по карточкам, чтобы выбрать") : live ? "Выбрано: " + o.picked.size : !cur || cur.empty ? "Ничего не выбрано" : !changed ? "Доска уже такая" : cur.pushed ? "Соседние блоки подвинуты, чтобы ничего не накрыть" : "Передвинется или изменится в размере: " + cur.pos.size + (cur.colors.size ? " · перекрасится: " + cur.colors.size : ""));
+      yes.disabled = o.tab === "tools" ? !made && !waiting() : !made && (live || !changed);
     }
     function fit(list) {
       if (!list.length) return;
@@ -510,7 +543,7 @@
     }
     const fitNow = () => setTimeout(() => { if (view._pv === st) fit((asIs() || !cur ? view.layNodes() : cur.after).filter((n) => !view.hidIn(n.id))); }, 30);
     async function rebuild(refit) {
-      const mine = ++turn; yes.disabled = true;
+      const mine = ++turn; yes.disabled = !draftCount();
       try { const next = await plan(view, o); if (mine !== turn || view._pv !== st || asIs()) return; cur = next; sync(); paint(refit); }
       catch (er) { console.error("[board] layout", er); new api.Notice("Не удалось построить раскладку"); close(true); }
     }
@@ -521,6 +554,7 @@
       if (patch.scope === "pick" && !o.picked.size) o.choosing = true;
       if (patch.scope === "all") o.choosing = false;
       if (patch.tab) o.aiming = false;
+      if (Object.keys(patch).some((k) => k !== "type" ? KEPT.includes(k) || ["scope", "root", "main", "from"].includes(k) : true)) touched = true;
       remember(o); sync();
       const switched = before !== asIs() + "|" + o.scope;
       clearTimeout(timer);
@@ -551,15 +585,48 @@
     };
     root.addEventListener("pointerdown", onDown, true); window.addEventListener("pointermove", onMove, true); window.addEventListener("pointerup", onUp, true);
 
-    const onKey = (ev) => { if (!root.isConnected) { close(false); return; } if (app.workspace.activeLeaf && app.workspace.activeLeaf.view !== view) return; if (document.querySelector(".modal-container, .menu, .bm-pop, .bs-select-pop, .bpal-pop")) return; if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); if (o.aiming) set({ aiming: false }); else close(true); } else if (ev.key === "Enter" && !(ev.target && /BUTTON|SELECT|INPUT/.test(ev.target.tagName))) { ev.preventDefault(); ev.stopPropagation(); if (o.choosing) set({ choosing: false }); else if (!yes.disabled && o.tab !== "tools") yes.click(); } };
+    const onKey = (ev) => {
+      if (!root.isConnected) { close(false); return; } if (app.workspace.activeLeaf && app.workspace.activeLeaf.view !== view) return; if (document.querySelector(".modal-container, .menu, .bm-pop, .bs-select-pop, .bpal-pop")) return;
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); if (asking) asking.remove(), (asking = null); else if (o.aiming) set({ aiming: false }); else leave(); }
+      else if (ev.key === "Enter" && !asking && !(ev.target && /BUTTON|SELECT|INPUT/.test(ev.target.tagName))) { ev.preventDefault(); ev.stopPropagation(); if (o.choosing && o.tab !== "tools") set({ choosing: false }); else if (!yes.disabled) yes.click(); }
+    };
+    // closes the panel. Whatever was not applied is put back
     function close(restore) {
-      if (view._pv !== st) return; view._pv = null; clearTimeout(timer); turn++; svg.remove(); panel.remove(); root.classList.remove("is-previewing");
+      if (view._pv !== st) return; discard(); view._pv = null; clearTimeout(timer); turn++; svg.remove(); panel.remove(); root.classList.remove("is-previewing");
       window.removeEventListener("keydown", onKey, true); root.removeEventListener("pointerdown", onDown, true); window.removeEventListener("pointermove", onMove, true); window.removeEventListener("pointerup", onUp, true);
       if (restore) view.camTo(camKeep);
     }
-    const st = view._pv = { close, set, opts: o, get plan() { return cur; }, apply: () => { const ready = cur; if (!ready || ready.empty) return; close(false); view.applyPlan(ready); } };
-    no.onclick = () => close(o.tab !== "tools"); xb.onclick = () => close(o.tab !== "tools"); yes.onclick = () => st.apply();
+    // keeps the tools' changes and, if asked, writes the previewed layout on top of them
+    function commit(withPlan) {
+      const ready = withPlan && planChanges() ? cur : null, kept = draftCount(); draft.clear(); close(false);
+      if (ready) view.applyPlan(ready); else if (kept) new api.Notice("Изменения оставлены. Отменить: Ctrl+Z");
+    }
+    let asking = null;
+    function ask(title, lines, choices) {
+      if (asking) asking.remove();
+      const box = (asking = panel.createDiv({ cls: "osb-lp-ask", attr: { role: "alertdialog" } })), card = box.createDiv({ cls: "osb-lp-askcard" });
+      card.createDiv({ cls: "osb-lp-askh", text: title }); for (const line of lines) card.createDiv({ cls: "osb-lp-askl", text: line });
+      for (const [text, cls, fn] of choices) { const b = card.createEl("button", { text, cls }); b.onclick = () => { box.remove(); asking = null; if (fn) fn(); }; }
+    }
+    // the cross, "Отмена" and Escape: ask first if anything would be lost
+    function leave() {
+      const made = draftCount(), plan1 = waiting();
+      if (!made && !plan1) { close(true); return; }
+      const lines = [];
+      if (made) lines.push("Изменено инструментами: " + made + ". Это не применено.");
+      if (plan1) lines.push("Раскладка или оформление в предпросмотре тоже не применены.");
+      lines.push("Если выйти без применения, доска вернётся к тому, что было до открытия окна. Тип раскладки и настройки оформления окно запомнит, выбранные карточки — нет.");
+      ask("Применить изменения?", lines, [["Применить и выйти", "mod-cta", () => commit(plan1)], ["Выйти без изменений", "osb-lp-drop", () => close(true)], ["Остаться", "", null]]);
+    }
+    const st = view._pv = { close, set, opts: o, discard, leave, get plan() { return cur; }, get pending() { return draftCount() + (waiting() ? 1 : 0); }, apply: () => { if (planChanges()) commit(true); else if (draftCount()) commit(false); } };
+    no.onclick = () => leave(); xb.onclick = () => leave();
+    yes.onclick = () => {
+      if (o.tab !== "tools") { commit(true); return; }
+      if (!waiting()) { commit(false); return; }
+      ask("Что применить?", ["Есть изменения инструментами и ещё раскладка в предпросмотре."], [["И инструменты, и раскладку", "mod-cta", () => { touched = true; commit(true); }], ["Только инструменты", "", () => commit(false)], ["Остаться", "", null]]);
+    };
     window.addEventListener("keydown", onKey, true); view.register(() => close(false));
+    setTimeout(() => { if (view._pv === st) countShort().catch(() => {}); }, 400);
     sync();
     if (o.tab !== "tools" && o.scope === "pick" && o.picked.size < 2) { o.choosing = true; sync(); paint(true); } else if (asIs()) paint(true); else rebuild(true);
     return st;

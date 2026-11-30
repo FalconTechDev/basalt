@@ -106,7 +106,7 @@
             this.sh = sh; this.relPath = rel; this.doc = sh.doc; this.yn = e.get("nodes"); this.ye = e.get("edges"); this.ym = sh.meta; this.initHistory();
             this.yn.observeDeep((evs) => this.onNodes(evs)); this.ye.observeDeep((evs) => this.onEdges(evs)); this.bindFiles();
             this.aw = sh.aw; this.pc = () => { this.peers = sh.peers.filter((u) => u.board === rel); this.paintPeers(); }; if (sh.aw) sh.aw.on("change", this.pc); this.pc();
-            this.fit(); this.sync(); this.feedArr(); this.renderFeed(); this.startHistory(); this.share.classList.add("is-on"); return;
+            this.fit(); this.sync(); this.feedArr(); this.renderFeed(); this.startHistory(); clearTimeout(this._offerT); this._offerT = setTimeout(() => { if (this.root && this.root.isConnected && !this._pv) this.offerShowText().catch(() => {}); }, 2600); this.share.classList.add("is-on"); return;
           } }
         let raw = null; try { raw = await app.vault.adapter.read(this.path); } catch (e) { /* new */ }
         this.doc = new Y.Doc(); this.yn = this.doc.getMap("nodes"); this.ye = this.doc.getMap("edges"); this.ym = this.doc.getMap("meta");
@@ -116,7 +116,7 @@
         if (!this.ym.get("id")) this.ym.set("id", uid() + uid());
         this.initHistory(); this.yn.observeDeep((evs) => this.onNodes(evs));
         this.ye.observeDeep((evs) => this.onEdges(evs)); this.bindFiles();
-        this.fit(); this.sync(); this.feedArr(); this.renderFeed(); this.startHistory();
+        this.fit(); this.sync(); this.feedArr(); this.renderFeed(); this.startHistory(); clearTimeout(this._offerT); this._offerT = setTimeout(() => { if (this.root && this.root.isConnected && !this._pv) this.offerShowText().catch(() => {}); }, 2600);
         if (this.ym.get("room")) this.connect(this.ym.get("room"), this.ym.get("pass") || "");
       }
       queueSave() { if (this.sh) return; clearTimeout(this.saveT); const n = this.yn ? this.yn.size : 0; this.saveT = setTimeout(() => this.save(), Math.max(n > 3000 ? 4000 : n > 800 ? 1500 : 400, Math.min(60000, (this._saveMs || 0) * 8))); }
@@ -591,6 +591,7 @@
           if (withInk && data.ink.length) { const a = this.inkArr(); if (a) for (const st of data.ink) { const c = JSON.parse(JSON.stringify(st)); c.id = uid(); const mv = (q) => [q[0] + ox, q[1] + oy]; if (c.pts) c.pts = c.pts.map(mv); if (c.a) c.a = mv(c.a); if (c.b) c.b = mv(c.b); a.push([c]); } }
         });
         this.select(new Set(added)); this.feed("add", added[0], this.label(added[0])); new api.Notice("Добавлено карточек: " + added.length);
+        this.keepTextSeen(Object.values(map));
       }
       importBoardText(text, name, at) { let data; try { data = this.readBoardDoc(text); } catch (e) { new api.Notice("Это не файл доски"); return; } this.importChoose(data, name || "доска", at); }
       importChoose(data, name, at) {
@@ -956,6 +957,28 @@
         } finally { host.remove(); }
         return want;
       }
+      // cards whose text does not fit in them, with the height each needs. Pictures, folded and locked cards are left alone
+      async hiddenText(ids) {
+        const list = (ids || Array.from(this.yn.keys())).filter((i) => this.yn.get(i)), need = await this.fitHeights(list), out = new Map();
+        // (the room kept under the text for a branch's tab is not text: a card is not "cut" for lacking it)
+        for (const [id, h] of need) { const m = this.yn.get(id); if (m && m.get("h") < h - (this.links().out.get(id) ? 13 : 5)) out.set(id, h); }
+        return out;
+      }
+      // makes those cards tall enough. Cards only grow: a size somebody set larger than the text stays
+      async showAllText(ids) {
+        if (this.ro) return 0; const short = await this.hiddenText(ids); if (!short.size || this.ro) return 0;
+        this.doc.transact(() => { for (const [id, h] of short) { const m = this.yn.get(id); if (m && m.get("h") < h) m.set("h", h); } });
+        this.refitFrames(Array.from(short.keys())); this.syncEdges(); return short.size;
+      }
+      // right after typing, pasting, importing or resizing
+      keepTextSeen(ids) { clearTimeout(this._seeT); this._seeIds = new Set([...(this._seeIds || []), ...ids]); this._seeT = setTimeout(() => { const list = Array.from(this._seeIds || []); this._seeIds = null; this.showAllText(list).catch((e) => console.error("[board] text", e)); }, 60); }
+      // a board that opens with hidden text says so once and offers to show it; nothing changes without the button
+      async offerShowText() {
+        if (this.ro || !this.yn || this.yn.size > 400) return;
+        const short = await this.hiddenText(); if (!short.size || this.ro) return;
+        const f = document.createDocumentFragment(); f.append("Текст виден не полностью в карточках: " + short.size + ". "); const b = document.createElement("button"); b.textContent = "Показать весь"; b.style.marginLeft = "8px"; f.append(b);
+        const n = new api.Notice(f, 12000); b.onclick = async () => { n.hide(); this.um && this.um.stopCapturing(); this.animate(); await this.showAllText(Array.from(short.keys())); this.um && this.um.stopCapturing(); };
+      }
       async fitHeights(ids, widths) {
         const want = new Map(), host = this.world.createDiv({ cls: "osb-card" }); host.style.cssText = "position:absolute;left:-100000px;top:0;visibility:hidden;height:auto;min-height:0;display:block";
         const md = host.createDiv({ cls: "osb-md markdown-rendered" }); md.style.cssText = "position:static;height:auto;max-height:none;min-height:0;flex:none;overflow:visible;display:flow-root";
@@ -1090,7 +1113,7 @@
       paste(dx, dy) {
         if (this.ro || !BOARD_CLIP) return; const Y = window.__bsY.Y, map = {}, ids = [];
         this.doc.transact(() => { for (const n of BOARD_CLIP.nodes) { const id = uid(), m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text); m.set("x", n.x + dx); m.set("y", n.y + dy); m.set("w", n.w); m.set("h", n.h); m.set("color", n.color); m.set("by", me.name); this.stampM(m); m.set("text", t); this.yn.set(id, m); map[n.id] = id; ids.push(id); } for (const e of BOARD_CLIP.edges) { const m = new Y.Map(); m.set("a", map[e.a]); m.set("b", map[e.b]); m.set("label", e.label); this.ye.set(uid(), m); } });
-        if (ids.length > 20) this.feed("add", ids[0], ids.length + " карточек"); else for (const id of ids) this.feed("add", id, this.label(id)); this.select(new Set(ids));
+        if (ids.length > 20) this.feed("add", ids[0], ids.length + " карточек"); else for (const id of ids) this.feed("add", id, this.label(id)); this.select(new Set(ids)); this.keepTextSeen(ids);
       }
       tidyMenu(e, ids) { const mn = new api.Menu(), it = (t, ic, fn) => mn.addItem((i) => i.setTitle(t).setIcon(ic).onClick(fn)); it("По сетке", "lucide-grid-3x3", () => this.tidy("grid", ids)); it("В ряд", "lucide-rows-3", () => this.tidy("row", ids)); it("В столбец", "lucide-columns-3", () => this.tidy("col", ids)); it("Сеткой", "lucide-layout-grid", () => this.tidy("cells", ids)); mn.showAtMouseEvent(e); }
       alignMenu(e) {
@@ -1147,13 +1170,13 @@
       pasteLines(lines, w, cols) {
         if (this.ro || !lines.length) return []; const Y = window.__bsY.Y, ids = []; cols = cols || Math.max(1, Math.min(5, Math.ceil(Math.sqrt(lines.length))));
         this.doc.transact(() => { lines.forEach((ln, k) => { const id = uid(), m = new Y.Map(), t = new Y.Text(); m.set("x", Math.round(w.x + (k % cols) * 290)); m.set("y", Math.round(w.y + Math.floor(k / cols) * 140)); m.set("w", 260); m.set("h", 110); m.set("color", ""); m.set("by", me.name); this.stampM(m); t.insert(0, ln); m.set("text", t); this.yn.set(id, m); ids.push(id); }); });
-        this.feed("add", ids[0], ids.length + " карточек"); this.select(new Set(ids)); return ids;
+        this.feed("add", ids[0], ids.length + " карточек"); this.select(new Set(ids)); this.keepTextSeen(ids); return ids;
       }
       addCard(x, y, text) {
         if (this.ro) return;
         const Y = window.__bsY.Y, c = this.worldPt(this.root.clientWidth / 2, this.root.clientHeight / 2), id = uid(), m = new Y.Map(), t = new Y.Text();
         this.doc.transact(() => { m.set("x", x == null ? c.x - 130 + (Math.random() - .5) * 80 : x); m.set("y", y == null ? c.y - 50 + (Math.random() - .5) * 80 : y); m.set("w", 260); m.set("h", 110); m.set("color", ""); m.set("by", me.name); this.stampM(m); t.insert(0, text || ""); m.set("text", t); this.yn.set(id, m); });
-        this.feed("add", id, this.label(id));
+        this.feed("add", id, this.label(id)); if (text) this.keepTextSeen([id]);
         this.select(new Set([id])); setTimeout(() => this.edit(id), 30); return id;
       }
       addEdge(a, b, sa, sb, force) {
@@ -1404,7 +1427,7 @@
           const cb = ev.target.closest("input[type=checkbox]"); if (cb) { if (this.ro || M().get("locked")) { ev.preventDefault(); return; } const boxes = Array.from(mdEl.querySelectorAll("input[type=checkbox]")), k = boxes.indexOf(cb); let n = -1; const txt = M().get("text").toString().replace(/^(\s*[-*+]\s+)\[( |x|X)\]/gm, (all, pre, st) => { n++; return n === k ? pre + "[" + (st === " " ? "x" : " ") + "]" : all; }); this.doc.transact(() => { const yt = M().get("text"); yt.delete(0, yt.length); yt.insert(0, txt); this.stampM(M()); }); }
         });
         ta.addEventListener("focus", () => { el.classList.add("is-editing"); this.contentEl.classList.add("is-writing"); this.pushKeys(); this.mkFmt(id); this.select(new Set([id])); this.publish({ typing: id }); });
-        ta.addEventListener("blur", () => { el.classList.remove("is-editing"); this.contentEl.classList.remove("is-writing"); this.popKeys(); this.renderMd(id); this.publish({ typing: null }); });
+        ta.addEventListener("blur", () => { el.classList.remove("is-editing"); this.contentEl.classList.remove("is-writing"); this.popKeys(); this.renderMd(id); this.publish({ typing: null }); this.keepTextSeen([id]); });
         ta.addEventListener("keydown", (ev) => this.fmtKey(ev, ta, id));
         ta.addEventListener("input", () => { if (M().get("locked")) { ta.value = M().get("text").toString(); return; } const t = M().get("text"), old = t.toString(), now = ta.value; let a = 0; while (a < old.length && a < now.length && old[a] === now[a]) a++; let b = 0; while (b < old.length - a && b < now.length - a && old[old.length - 1 - b] === now[now.length - 1 - b]) b++; this.doc.transact(() => { if (old.length - a - b) t.delete(a, old.length - a - b); if (now.length - a - b) t.insert(a, now.slice(a, now.length - b)); this.stampM(M()); }); this.feed("edit", id, this.label(id)); });
         el.addEventListener("pointerdown", (ev) => { if ((!ev.ctrlKey && !ev.shiftKey && !ev.metaKey) || ev.button !== 0 || this.draw || this.ro || ev.target.closest(".osb-h, .osb-rz, .osb-x, .osb-nb, .osb-kind, .osb-note")) return; if (ev.target.closest(".osb-grip")) return; ev.preventDefault(); ev.stopPropagation(); const n2 = new Set(this.sel); n2.has(id) ? n2.delete(id) : n2.add(id); this.select(n2); this.contentEl.focus(); }, true);
@@ -1822,7 +1845,7 @@
           else if (d && d.kind === "box") { const x = Math.min(d.x0, p.sx), y = Math.min(d.y0, p.sy), bw = Math.abs(p.sx - d.x0), bh = Math.abs(p.sy - d.y0); if (bw + bh > 6) { d.live = true; this.box.style.cssText = "display:block;left:" + x + "px;top:" + y + "px;width:" + bw + "px;height:" + bh + "px"; const a = this.worldPt(x, y), b2 = this.worldPt(x + bw, y + bh), hit = new Set(d.base); for (const [id, m] of this.yn.entries()) { const cx = m.get("x"), cy = m.get("y"); if (cx < b2.x && cx + m.get("w") > a.x && cy < b2.y && cy + this.effH(m) > a.y && !this.hidIn(id)) hit.add(id); } this.sel = hit; this.mark(); } }
           this.publish();
         });
-        const up = (e) => { const d = this.drag; this.drag = null; if (d && d.kind === "edgecut") this.cutEnd(d); if (d && d.kind === "ink") this.endInk(d); r.classList.remove("is-panning"); this.clearGuides(); if (d && d.kind === "pan" && !d.moved && !this.ro) { this.select(new Set()); this.selEdge = null; this.mark(); } if (d && d.kind === "box") { this.box.style.display = "none"; if (d.live) this.publish(); } this.renderSelBar(); if (d && (d.kind === "move" || d.kind === "size") && !this.ro && d.moved) { const ids = d.kind === "move" ? Array.from(d.o.keys()) : [d.id]; if (d.kind === "move") this.joinFrames(ids); this.doc.transact(() => { for (const i of ids) { const m = this.yn.get(i); if (m) this.stampM(m); } }); if (ids.length > 20) this.feed("move", ids[0], ids.length + " карточек"); else for (const i of ids) this.feed("move", i, this.label(i)); } if (this.temp) { this.temp.remove(); this.temp = null; } const endW = (() => { const p = this.pt(e); return this.worldPt(p.sx, p.sy); })(); const tgt = this.lt || ((d && (d.kind === "link" || d.kind === "relink")) ? this.linkTarget(endW, d.kind === "link" ? d.from : d.fixed) : null); this.clearPorts();
+        const up = (e) => { const d = this.drag; this.drag = null; if (d && d.kind === "size" && d.moved && !this.ro && !e.altKey) this.keepTextSeen([d.id]); if (d && d.kind === "edgecut") this.cutEnd(d); if (d && d.kind === "ink") this.endInk(d); r.classList.remove("is-panning"); this.clearGuides(); if (d && d.kind === "pan" && !d.moved && !this.ro) { this.select(new Set()); this.selEdge = null; this.mark(); } if (d && d.kind === "box") { this.box.style.display = "none"; if (d.live) this.publish(); } this.renderSelBar(); if (d && (d.kind === "move" || d.kind === "size") && !this.ro && d.moved) { const ids = d.kind === "move" ? Array.from(d.o.keys()) : [d.id]; if (d.kind === "move") this.joinFrames(ids); this.doc.transact(() => { for (const i of ids) { const m = this.yn.get(i); if (m) this.stampM(m); } }); if (ids.length > 20) this.feed("move", ids[0], ids.length + " карточек"); else for (const i of ids) this.feed("move", i, this.label(i)); } if (this.temp) { this.temp.remove(); this.temp = null; } const endW = (() => { const p = this.pt(e); return this.worldPt(p.sx, p.sy); })(); const tgt = this.lt || ((d && (d.kind === "link" || d.kind === "relink")) ? this.linkTarget(endW, d.kind === "link" ? d.from : d.fixed) : null); this.clearPorts();
           if (d && d.kind === "link") { const w = endW; if (tgt) this.addEdge(d.from, tgt, d.side || this.nearSide(d.from, this.center(tgt)), this.nearSide(tgt, w), true); else { const near = Array.from(this.yn.entries()).some(([i, m]) => i !== d.from && w.x >= m.get("x") && w.x <= m.get("x") + m.get("w") && w.y >= m.get("y") && w.y <= m.get("y") + m.get("h")); if (!near && Math.hypot(w.x - this.center(d.from).x, w.y - this.center(d.from).y) > 40) { const sd = this.nearSide(d.from, w), CW = 260, CH = 110, opp = { t: "b", b: "t", l: "r", r: "l" }[sd], id = this.addCard(sd === "r" ? w.x : sd === "l" ? w.x - CW : w.x - CW / 2, sd === "b" ? w.y : sd === "t" ? w.y - CH : w.y - CH / 2); this.addEdge(d.from, id, sd, opp); } } }
           else if (d && d.kind === "relink") { const m = this.ye.get(d.id); if (m && !tgt) { this.feed("unlink", null, ""); this.doc.transact(() => { this.ye.delete(d.id); }); this.selEdge = null; } else if (m && tgt && tgt !== d.fixed) { const sd = this.nearSide(tgt, endW); this.doc.transact(() => { m.set(d.end, tgt); m.set(d.end === "a" ? "sa" : "sb", sd); }); } this.syncEdges(); } };
         r.addEventListener("pointerleave", () => { if (this.ringEl) this.ringEl.style.opacity = "0"; }); r.addEventListener("pointerup", up); r.addEventListener("pointercancel", up);

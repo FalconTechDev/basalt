@@ -25742,4 +25742,65 @@ html body .titlebar-button-container .titlebar-button svg{
     margin-top:11px;
     white-space:normal
 }
+.osb-lp-sec.is-empty{
+    display:none!important
+}
+.osb-lp .osb-lp-showtext{
+    white-space:normal;
+    height:auto;
+    padding:7px 10px;
+    border-color:var(--interactive-accent);
+    background:var(--bs-on-bg);
+    color:var(--text-normal)
+}
+.osb-lp-ask{
+    position:absolute;
+    inset:0;
+    z-index:5;
+    display:flex;
+    align-items:flex-end;
+    padding:10px;
+    border-radius:inherit;
+    background:rgba(0,0,0,.45);
+    animation:osb-ask-in .16s ease both
+}
+@keyframes osb-ask-in{
+    from{
+        opacity:0
+    }
+    to{
+        opacity:1
+    }
+}
+.osb-lp-askcard{
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    width:100%;
+    padding:14px;
+    border-radius:var(--bs-r-pan);
+    border:1px solid var(--background-modifier-border-hover);
+    background:var(--background-primary);
+    box-shadow:0 12px 32px rgba(0,0,0,.35)
+}
+.osb-lp-askh{
+    font-size:var(--bs-fs-title);
+    font-weight:var(--bs-fw-title)
+}
+.osb-lp-askl{
+    font-size:var(--bs-fs-hint);
+    line-height:1.45;
+    color:var(--text-muted)
+}
+.osb-lp .osb-lp-askcard button{
+    height:34px;
+    border-radius:var(--bs-r-ctl)
+}
+.osb-lp .osb-lp-askcard button.mod-cta{
+    margin-top:4px;
+    font-weight:600
+}
+.osb-lp .osb-lp-askcard button.osb-lp-drop{
+    color:var(--bs-danger-text,#ff7b7f)
+}
 

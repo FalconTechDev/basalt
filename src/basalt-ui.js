@@ -305,6 +305,7 @@
     const app = window.app, lim = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
     try { app.workspace.saveLayout && app.workspace.saveLayout(); } catch (e) { /* ignore */ }
     const leaves = []; try { app.workspace.iterateAllLeaves((l) => leaves.push(l)); } catch (e) { /* ignore */ }
+    for (const l of leaves) { try { if (l.view && l.view._pv) l.view._pv.close(false); } catch (e) { /* ignore */ } }
     st.textContent = "Сохраняем открытые файлы…"; await lim(Promise.all(leaves.map((l) => (l.view && typeof l.view.save === "function" ? l.view.save() : null))), 1600);
     if (window.__bsShare && window.__bsShare.flush) { st.textContent = "Сохраняем совместную работу…"; await lim(window.__bsShare.flush(), 1600); }
     st.textContent = "Готово"; return true;
