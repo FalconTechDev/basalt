@@ -968,7 +968,11 @@
       async showAllText(ids) {
         if (this.ro) return 0; const short = await this.hiddenText(ids); if (!short.size || this.ro) return 0;
         this.doc.transact(() => { for (const [id, h] of short) { const m = this.yn.get(id); if (m && m.get("h") < h) m.set("h", h); } });
-        this.refitFrames(Array.from(short.keys())); this.syncEdges(); return short.size;
+        this.growFrames(Array.from(short.keys())); this.syncEdges(); return short.size;
+      }
+      // a frame only gets taller when a card of its own reaches past its bottom; its place and width are never touched
+      growFrames(ids) {
+        this.doc.transact(() => { for (const id of ids) { const m = this.yn.get(id), g = m && m.get("frame") && this.yn.get(m.get("frame")); if (!g || g.get("fold") || g.get("locked")) continue; const h = Math.round(m.get("y") + m.get("h") + 28 - g.get("y")); if (g.get("h") < h) g.set("h", h); } });
       }
       // right after typing, pasting, importing or resizing
       keepTextSeen(ids) { clearTimeout(this._seeT); this._seeIds = new Set([...(this._seeIds || []), ...ids]); this._seeT = setTimeout(() => { const list = Array.from(this._seeIds || []); this._seeIds = null; this.showAllText(list).catch((e) => console.error("[board] text", e)); }, 60); }

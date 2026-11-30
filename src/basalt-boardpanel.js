@@ -7,8 +7,9 @@
   const NS = "http://www.w3.org/2000/svg";
   const PALETTE = ["#b07a52", "#6f8fb8", "#78a36b", "#a77bb5", "#c2995a", "#b8666a", "#5f9e9a", "#8d86c4"];
   const TYPES = [["smart", "Умная", "lucide-wand-sparkles"], ["keep", "Не двигать", "lucide-pin"], ["lr", "Дерево →", "lucide-git-fork"], ["td", "Дерево ↓", "lucide-git-branch"], ["mind", "Карта мыслей", "lucide-network"], ["radial", "Радиальная", "lucide-orbit"], ["circle", "По кругу", "lucide-circle-dashed"], ["grid", "Сетка", "lucide-layout-grid"], ["origin", "Как было", "lucide-history"]];
-  const DEFAULTS = { type: "smart", space: 1, inside: "keep", size: "grow", arrows: "route", line: "keep", head: "keep", ecolor: "keep", ccolor: "keep", width: 0 };
-  const KEPT = Object.keys(DEFAULTS);
+  const DEFAULTS = { type: "keep", space: 1, inside: "keep", size: "keep", arrows: "keep", line: "keep", head: "keep", ecolor: "keep", ccolor: "keep", width: 0 };
+  // only what changes nothing by itself is remembered. Moving, resizing, recolouring and arrows are asked for anew each time
+  const KEPT = ["space", "inside"];
   const remembered = () => { try { const j = JSON.parse(localStorage.getItem("board-layout-opts") || "{}"), o = Object.assign({}, DEFAULTS); for (const k of KEPT) if (typeof j[k] === typeof DEFAULTS[k]) o[k] = j[k]; return o; } catch (e) { return Object.assign({}, DEFAULTS); } };
   const remember = (o) => { try { const j = {}; for (const k of KEPT) j[k] = o[k]; localStorage.setItem("board-layout-opts", JSON.stringify(j)); } catch (e) { /* private */ } };
   const hex = (c) => /^#[0-9a-f]{3,8}$/i.test(c || "");
@@ -68,6 +69,7 @@
     const x0 = Math.min(...(moving ? units.concat(loose) : nodes.map((n) => n.id)).map((i) => by.get(i).x)), y0 = Math.min(...(moving ? units.concat(loose) : nodes.map((n) => n.id)).map((i) => by.get(i).y));
     const set = (id, q) => { const n = at.get(id); Object.assign(n, q); out.pos.set(id, { x: Math.round(n.x), y: Math.round(n.y), w: Math.round(n.w), h: Math.round(n.h) }); };
 
+    const still = type === "keep" && o.size === "keep" && !o.width;
     const allFree = loose.every((i) => !home.has(i));
     // the smart choice on a board without frames: look at what the links form and take the shape that suits it
     if (type === "smart" && !units.length) {
@@ -79,7 +81,8 @@
       }
     } else if (type === "smart") out.seen = "frames";
     out.type = type;
-    if (type === "keep" || type === "origin") {
+    if (still) { /* places and sizes stay exactly as they are */ }
+    else if (type === "keep" || type === "origin") {
       // nothing is rearranged: only what differs from the board as it is now gets written (see below)
       for (const id of target) set(id, {});
     } else if (moving && type === "smart" && (whole || (units.length && allFree))) {
@@ -173,7 +176,7 @@
     }
 
     // a frame that stayed in place grows around cards of its own that moved
-    for (const f of frames) {
+    for (const f of still ? [] : frames) {
       if (target.has(f.id) || f.locked) continue; const mine = work.filter((n) => !n.group && home.get(n.id) === f.id); if (!mine.some((n) => out.pos.has(n.id))) continue;
       const g = at.get(f.id), x1 = Math.min(g.x, ...mine.map((n) => n.x - L.PAD)), y1 = Math.min(g.y, ...mine.map((n) => n.y - L.HEAD)), x2 = Math.max(g.x + g.w, ...mine.map((n) => n.x + n.w + L.PAD)), y2 = Math.max(g.y + g.h, ...mine.map((n) => n.y + n.h + L.PAD));
       if (x1 < g.x || y1 < g.y || x2 > g.x + g.w || y2 > g.y + g.h) set(f.id, { x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
@@ -229,6 +232,7 @@
         }
         for (const n of mine) { const i = o.ccolor === "level" ? level.get(n.id) : branch.get(n.id); out.colors.set(n.id, i < 0 ? PALETTE[0] : PALETTE[(i + (o.ccolor === "branch" ? 1 : 0)) % PALETTE.length]); }
       } else for (const n of mine) out.colors.set(n.id, o.ccolor === "none" ? "" : o.ccolor);
+      for (const [id, c] of out.colors) if (((view.yn.get(id) && view.yn.get(id).get("color")) || "") === c) out.colors.delete(id);
     }
     const colorOf = (id) => (out.colors.has(id) ? out.colors.get(id) : (view.yn.get(id) && view.yn.get(id).get("color")) || "");
     for (const e of edges) {
@@ -238,7 +242,7 @@
       if (o.line !== "keep") p.ls = o.line === "solid" ? "" : o.line;
       if (o.head !== "keep") p.ad = o.head === "end" ? "" : o.head;
       if (o.ecolor !== "keep") p.ec = o.ecolor === "none" ? "" : o.ecolor === "source" ? colorOf(e.a) : o.ecolor;
-      out.edges.set(e.id, p);
+      if (o.arrows === "route" || Object.keys(p).some((k) => ((view.ye.get(e.id) && view.ye.get(e.id).get(k)) || "") !== p[k])) out.edges.set(e.id, p);
     }
     if (o.arrows === "route") { const routed = L.route(work.filter((n) => !n.group && !view.hidIn(n.id)), edges); for (const id of out.edges.keys()) if (routed.has(id)) out.routes.set(id, routed.get(id)); }
     return out;
@@ -463,7 +467,7 @@
         view.refitFrames(ids);
         keepStart();
       }, true);
-      track(() => view.showAllText(ids)).then(after);
+      after();
     };
     const grid = alignSec.createDiv({ cls: "osb-lp-align" });
     for (const [kind, tip, icon] of [["left", "По левому краю", "lucide-align-start-vertical"], ["centerx", "По центру по горизонтали", "lucide-align-center-vertical"], ["right", "По правому краю", "lucide-align-end-vertical"], ["top", "По верхнему краю", "lucide-align-start-horizontal"], ["centery", "По центру по вертикали", "lucide-align-center-horizontal"], ["bottom", "По нижнему краю", "lucide-align-end-horizontal"], ["spreadx", "Равные промежутки по горизонтали", "lucide-align-horizontal-distribute-center"], ["spready", "Равные промежутки по вертикали", "lucide-align-vertical-distribute-center"], ["samew", "Одинаковая ширина", "lucide-move-horizontal"], ["sameh", "Одинаковая высота", "lucide-move-vertical"]]) { const b = grid.createEl("button", { attr: { title: tip, "aria-label": tip, "data-align": kind } }); api.setIcon(b, icon); b.onclick = () => align(kind); }
@@ -523,7 +527,7 @@
       for (const e of links) {
         const A = by.get(e.a), B = by.get(e.b), m = view.ye.get(e.id); if (!A || !B || !m || view.hidIn(e.a) || view.hidIn(e.b)) continue;
         const p = (plan1 && plan1.edges.get(e.id)) || {}, v = plan1 && plan1.routes.get(e.id), bun = bundles.get(e.id), sh = "sh" in p ? p.sh : m.get("sh") || "", ls = "ls" in p ? p.ls : m.get("ls") || "", ec = "ec" in p ? p.ec : m.get("ec") || "", ad = "ad" in p ? p.ad : m.get("ad") || "";
-        let d; if (bun) d = bun.d; else if (v) d = L.pathD(v.points, 12).d; else { const ca = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, cb = { x: B.x + B.w / 2, y: B.y + B.h / 2 }, edge = (n, c, to) => { const dx = to.x - c.x, dy = to.y - c.y, k = Math.min(dx ? n.w / 2 / Math.abs(dx) : 1e9, dy ? n.h / 2 / Math.abs(dy) : 1e9); return { x: c.x + dx * k, y: c.y + dy * k }; }; const rt = live && view.routeOf(m, A, B); d = rt ? L.pathD(rt, 12).d : view.edgePath(edge(A, ca, cb), edge(B, cb, ca), sh, "", "").d; }
+        let d; if (bun) d = bun.d; else if (v) d = L.pathD(v.points, 12).d; else { const ca = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, cb = { x: B.x + B.w / 2, y: B.y + B.h / 2 }, edge = (n, c, to) => { const dx = to.x - c.x, dy = to.y - c.y, k = Math.min(dx ? n.w / 2 / Math.abs(dx) : 1e9, dy ? n.h / 2 / Math.abs(dy) : 1e9); return { x: c.x + dx * k, y: c.y + dy * k }; }; const rt = (live || (!plan1.pos.size && !("sh" in p))) && view.routeOf(m, A, B); d = rt ? L.pathD(rt, 12).d : view.edgePath(edge(A, ca, cb), edge(B, cb, ca), sh, "", "").d; }
         const path = mk("path", { d, class: "pv-link" }, linkLayer); if (hex(ec)) path.style.stroke = ec; if (ls) path.style.strokeDasharray = ls === "dash" ? "9 6" : "2 7"; if (ad !== "none") path.setAttribute("marker-end", "url(#osb-arrow)"); if (ad === "both") path.setAttribute("marker-start", "url(#osb-arrow)");
         if (bun && bun.lead) { const tr = mk("path", { d: bun.trunk, class: "pv-link pv-trunk" }, linkLayer); if (hex(ec)) tr.style.stroke = ec; }
       }
@@ -554,7 +558,7 @@
       if (patch.scope === "pick" && !o.picked.size) o.choosing = true;
       if (patch.scope === "all") o.choosing = false;
       if (patch.tab) o.aiming = false;
-      if (Object.keys(patch).some((k) => k !== "type" ? KEPT.includes(k) || ["scope", "root", "main", "from"].includes(k) : true)) touched = true;
+      if (Object.keys(patch).some((k) => k in DEFAULTS || ["scope", "root", "main", "from"].includes(k))) touched = true;
       remember(o); sync();
       const switched = before !== asIs() + "|" + o.scope;
       clearTimeout(timer);
@@ -615,7 +619,7 @@
       const lines = [];
       if (made) lines.push("Изменено инструментами: " + made + ". Это не применено.");
       if (plan1) lines.push("Раскладка или оформление в предпросмотре тоже не применены.");
-      lines.push("Если выйти без применения, доска вернётся к тому, что было до открытия окна. Тип раскладки и настройки оформления окно запомнит, выбранные карточки — нет.");
+      lines.push("Если выйти без применения, доска вернётся к тому, что было до открытия окна. Выбранное в окне не запоминается: в следующий раз оно снова откроется с «Не двигать» и «Как есть».");
       ask("Применить изменения?", lines, [["Применить и выйти", "mod-cta", () => commit(plan1)], ["Выйти без изменений", "osb-lp-drop", () => close(true)], ["Остаться", "", null]]);
     }
     const st = view._pv = { close, set, opts: o, discard, leave, get plan() { return cur; }, get pending() { return draftCount() + (waiting() ? 1 : 0); }, apply: () => { if (planChanges()) commit(true); else if (draftCount()) commit(false); } };
