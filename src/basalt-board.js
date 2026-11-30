@@ -88,7 +88,7 @@
         // the activity list is a pop-up: it starts folded, and a click anywhere else, Escape or the cross folds it again
         const cross = fh.createSpan({ cls: "osb-feed-x", attr: { title: "Закрыть" } }); api.setIcon(cross, "lucide-x");
         fe.classList.add("is-closed"); fh.tabIndex = 0; fh.setAttribute("role", "button"); fh.setAttribute("aria-expanded", "false");
-        const feedOpen = (on) => { fe.classList.toggle("is-closed", !on); fh.setAttribute("aria-expanded", String(on)); };
+        const feedOpen = (on) => { if (!on && window.__bsBoardLog) window.__bsBoardLog.hidePop(this); fe.classList.toggle("is-closed", !on); fh.setAttribute("aria-expanded", String(on)); };
         fh.onclick = () => feedOpen(fe.classList.contains("is-closed"));
         fh.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); fh.onclick(); } };
         this.registerDomEvent(document, "pointerdown", (e) => { if (!fe.classList.contains("is-closed") && !fe.contains(e.target)) feedOpen(false); }, true);
@@ -879,16 +879,10 @@
           for (const e of d.edges) { const m = new Y.Map(); m.set("a", e.a); m.set("b", e.b); m.set("label", e.label || ""); this.ye.set(uid(), m); } if (a && d.ink && d.ink.length) a.push(d.ink);
         }); this.um && this.um.stopCapturing(); this.select(new Set()); this.fit(); new api.Notice("Версия восстановлена. Ctrl+Z вернёт текущее состояние.");
       }
-      async historyDialog() {
-        const M = new api.Modal(app); M.modalEl.addClass("bs-imp"); M.titleEl.setText("История версий"); const c = M.contentEl, ad = app.vault.adapter, dir = this.histDir(); const note = c.createDiv({ cls: "bs-imp-top" }); note.createSpan({ text: "Версии сохраняются сами каждые несколько минут, пока вы работаете. Хранятся последние 40." }); const list = c.createDiv({ cls: "bs-imp-list" });
-        const draw = async () => { list.empty(); let files = []; try { if (await ad.exists(dir)) files = (await ad.list(dir)).files.sort().reverse(); } catch (e) { /* none */ } if (!files.length) list.createDiv({ cls: "bs-imp-empty", text: "Пока нет сохранённых версий" });
-          for (const f of files) { const ts = +f.replace(/^.*\//, "").replace(/\.json$/, ""), r = list.createDiv({ cls: "bs-imp-row" }); const ic = r.createSpan({ cls: "bs-imp-ic" }); api.setIcon(ic, "lucide-history"); r.createSpan({ cls: "bs-imp-t", text: new Date(ts).toLocaleString("ru-RU", { day: "2-digit", month: "long", hour: "2-digit", minute: "2-digit" }) }); const meta = r.createSpan({ cls: "bs-imp-p", text: "" });
-            ad.read(f).then((t) => { try { const d = JSON.parse(t); meta.setText(d.nodes.length + " карточек, " + d.edges.length + " связей"); } catch (e) { /* bad file */ } });
-            const rs = r.createEl("button", { text: "Восстановить" }), cp = r.createEl("button", { text: "Копией" }); rs.style.cssText = cp.style.cssText = "height:26px;padding:0 10px;font-size:12px";
-            rs.onclick = async (ev) => { ev.stopPropagation(); try { const d = JSON.parse(await ad.read(f)); await this.snapshot(true); this.restoreSnap(d); M.close(); } catch (e) { new api.Notice("Не удалось восстановить версию"); } };
-            cp.onclick = async (ev) => { ev.stopPropagation(); try { const d = JSON.parse(await ad.read(f)), Y = window.__bsY.Y, doc = new Y.Doc(), nn = doc.getMap("nodes"), ee = doc.getMap("edges"); doc.transact(() => { for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); for (const k of ["x", "y", "w", "h", "color", "img", "fold", "br", "comb", "group", "frame"]) if (n[k] != null && n[k] !== "") m.set(k, n[k]); m.set("text", t); nn.set(n.id, m); } for (const e of d.edges) { const m = new Y.Map(); m.set("a", e.a); m.set("b", e.b); m.set("label", e.label || ""); ee.set(uid(), m); } const a = doc.getArray("ink"); if (d.ink && d.ink.length) a.push(d.ink); doc.getMap("meta").set("id", uid() + uid()); }); const out = { v: 2, id: doc.getMap("meta").get("id"), room: null, nodes: {}, edges: ee.toJSON(), ydoc: b64(Y.encodeStateAsUpdate(doc)) }; const bdir = this.path.replace(/[^/]*$/, ""); let n = "", path; do { path = bdir + this.getDisplayText() + " (версия)" + n + "." + EXT; n = n ? n + 1 : 2; } while (app.vault.getAbstractFileByPath(path)); await app.vault.create(path, JSON.stringify(out)); new api.Notice("Создана доска: " + path); M.close(); } catch (e) { new api.Notice("Не удалось создать копию"); } }; } };
-        await draw(); const foot = c.createDiv({ cls: "modal-button-container" }); const now = foot.createEl("button", { text: "Сохранить версию сейчас", cls: "mod-cta" }); now.onclick = async () => { await this.snapshot(true); await draw(); }; foot.createEl("button", { text: "Закрыть" }).onclick = () => M.close(); M.open();
+      async copySnap(d) {
+        try { const Y = window.__bsY.Y, doc = new Y.Doc(), nn = doc.getMap("nodes"), ee = doc.getMap("edges"); doc.transact(() => { for (const n of d.nodes) { const m = new Y.Map(), t = new Y.Text(); t.insert(0, n.text || ""); for (const k of ["x", "y", "w", "h", "color", "img", "fold", "br", "comb", "group", "frame"]) if (n[k] != null && n[k] !== "") m.set(k, n[k]); m.set("text", t); nn.set(n.id, m); } for (const e of d.edges) { const m = new Y.Map(); m.set("a", e.a); m.set("b", e.b); m.set("label", e.label || ""); ee.set(uid(), m); } const a = doc.getArray("ink"); if (d.ink && d.ink.length) a.push(d.ink); doc.getMap("meta").set("id", uid() + uid()); }); const out = { v: 2, id: doc.getMap("meta").get("id"), room: null, nodes: {}, edges: ee.toJSON(), ydoc: b64(Y.encodeStateAsUpdate(doc)) }; const bdir = this.path.replace(/[^/]*$/, ""); let n = "", path; do { path = bdir + this.getDisplayText() + " (версия)" + n + "." + EXT; n = n ? n + 1 : 2; } while (app.vault.getAbstractFileByPath(path)); await app.vault.create(path, JSON.stringify(out)); new api.Notice("Создана доска: " + path); return true; } catch (e) { console.error(e); new api.Notice("Не удалось создать копию"); return false; }
       }
+      async historyDialog() { return window.__bsBoardLog.historyDialog(this, (d) => this.copySnap(d)); }
       async saveSelAsBoard(ids) {
         const Y = window.__bsY.Y, d = new Y.Doc(), nn = d.getMap("nodes"), ee = d.getMap("edges"), set = new Set(ids), map = {}; d.transact(() => {
           for (const id of ids) { const m = this.yn.get(id); if (!m) continue; const c = new Y.Map(), t = new Y.Text(); t.insert(0, m.get("text").toString()); for (const k of ["x", "y", "w", "h", "color", "by", "img", "fold", "br", "comb", "group", "frame"]) if (m.get(k) != null) c.set(k, m.get(k)); c.set("text", t); map[id] = id; nn.set(id, c); }
@@ -1085,6 +1079,7 @@
       }
       initHistory() {
         const Y = window.__bsY.Y; if (this.um) { try { this.um.destroy(); } catch (e) { /* ignore */ } } this.inkArr(); this.renderInk(); this.um = new Y.UndoManager(this._ink ? [this.yn, this.ye, this._ink] : [this.yn, this.ye], { captureTimeout: 500 });
+        if (window.__bsBoardLog) window.__bsBoardLog.watch(this);
         const upd = () => { if (this.undoBtn) { this.undoBtn.classList.toggle("is-off", !this.um.undoStack.length); this.redoBtn.classList.toggle("is-off", !this.um.redoStack.length); } };
         this.um.on("stack-item-added", upd); this.um.on("stack-item-popped", upd); upd();
       }
@@ -1148,9 +1143,10 @@
         this._feed.observe(() => this.renderFeedSoon()); return this._feed;
       }
       feed(kind, id, note) {
-        const f = this.feedArr(); if (!f) return; const now = Date.now(), n = f.length, last = n ? f.get(n - 1) : null;
-        if (last && last.who === me.name && last.kind === kind && last.id === id && now - last.t < 30000 && (kind === "edit" || kind === "move")) { this.doc.transact(() => { f.delete(n - 1, 1); f.push([Object.assign({}, last, { t: now })]); }); return; }
-        this.doc.transact(() => { f.push([{ t: now, who: me.name, color: me.color, kind, id: id || null, note: note || "" }]); if (f.length > 120) f.delete(0, f.length - 120); });
+        const f = this.feedArr(); if (!f) return; const now = Date.now(), n = f.length, last = n ? f.get(n - 1) : null, log = window.__bsBoardLog;
+        if (last && last.who === me.name && last.kind === kind && last.id === id && now - last.t < 30000 && (kind === "edit" || kind === "move")) { const q = last.q || uid(); this.doc.transact(() => { f.delete(n - 1, 1); f.push([Object.assign({}, last, { t: now, q })]); }); if (log) log.attach(this, q, kind, id, note || ""); return; }
+        const q = uid(); this.doc.transact(() => { f.push([{ t: now, who: me.name, color: me.color, kind, id: id || null, note: note || "", q }]); if (f.length > 120) f.delete(0, f.length - 120); });
+        if (log) log.attach(this, q, kind, id, note || "");
       }
       flashMany(ids) {
         const list = []; for (const i of ids) { const e = this.els.get(i), m = this.yn.get(i); if (e && m) list.push([e, m]); } if (!list.length) return;
@@ -1159,15 +1155,16 @@
       }
       renderFeedSoon() { if (this._feedRaf) return; this._feedRaf = requestAnimationFrame(() => { this._feedRaf = 0; this.renderFeed(); }); }
       renderFeed() {
-        if (!this.feedEl || !this._feed) return; const list = this.feedList; list.empty(); const items = this._feed.toArray().slice(-14).reverse();
+        if (!this.feedEl || !this._feed) return; const list = this.feedList; if (window.__bsBoardLog) window.__bsBoardLog.hidePop(this); list.empty(); const items = this._feed.toArray().slice(-60).reverse();
         this.feedCount.textContent = this._feed.length ? String(this._feed.length) : "";
         if (!items.length) { list.createDiv({ cls: "osb-fe-empty", text: "Пока нет действий" }); return; }
-        const TXT = { add: (e) => "новая карточка «" + e.note + "»", edit: (e) => "правка «" + e.note + "»", move: (e) => "перемещена «" + e.note + "»", color: (e) => "цвет «" + e.note + "»", del: (e) => "удалена «" + e.note + "»", link: (e) => "связь " + e.note, unlink: () => "связь удалена" };
+        const log = window.__bsBoardLog;
         for (const raw of items) {
           const e = Object.assign({}, raw, { note: String(raw.note || "").replace(/(^|«)\s*#{1,6}\s+/g, "$1").replace(/\*\*|`|\[\[|\]\]/g, "") });
           const r = list.createDiv({ cls: "osb-fe" }); const d = r.createSpan({ cls: "osb-fe-d" }); d.style.background = e.color || "var(--text-faint)"; const tx = r.createDiv({ cls: "osb-fe-t" });
-          tx.createSpan({ cls: "osb-fe-w", text: e.who }); tx.createSpan({ text: " " + (TXT[e.kind] ? TXT[e.kind](e) : e.kind) }); r.createSpan({ cls: "osb-fe-time", text: new Date(e.t).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) });
+          tx.createSpan({ cls: "osb-fe-w", text: e.who }); tx.createSpan({ text: " " + (log ? log.label(e) : e.kind) }); r.createSpan({ cls: "osb-fe-time", text: new Date(e.t).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) });
           if (e.id && this.yn.get(e.id)) r.onclick = () => { const m = this.yn.get(e.id); this.cam.x = m.get("x") + m.get("w") / 2; this.cam.y = m.get("y") + m.get("h") / 2; this.applyCam(); this.select(new Set([e.id])); this.flash2(e.id); };
+          if (log) log.decorate(this, r, raw);
         }
       }
       flash2(id) { const e = this.els.get(id); if (!e) return; e.el.style.setProperty("--flash", "var(--interactive-accent)"); e.el.classList.remove("flash"); void e.el.offsetWidth; e.el.classList.add("flash"); }
