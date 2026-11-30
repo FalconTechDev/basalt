@@ -1106,10 +1106,12 @@
       sn(v) { return this.snap ? Math.round(v / 20) * 20 : Math.round(v); }
       // ---------- selection toolbar, copy / paste, alignment ----------
       bounds(ids) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const id of ids) { const m = this.yn.get(id); if (!m) continue; a = Math.min(a, m.get("x")); b = Math.min(b, m.get("y")); c = Math.max(c, m.get("x") + m.get("w")); d = Math.max(d, m.get("y") + m.get("h")); } return a === 1e9 ? null : { x: a, y: b, w: c - a, h: d - b }; }
+      selectedTexts() { return Array.from(this.sel).map((i) => this.yn.get(i)).filter(Boolean).slice(0, 50).map((m) => (m.get("text") ? m.get("text").toString() : "")); }
+      runAction(def, event) { const ids = Array.from(this.sel).filter((i) => this.yn.get(i)); try { def.run({ path: this.path, ids, texts: this.selectedTexts(), event }); } catch (e) { console.error("[board] action", e); } }
       renderSelBar() {
         const bar = this.selBar; if (!bar) return; if (!this.sel.size || this.ro || (this.drag && this.drag.kind === "move")) { bar.classList.remove("is-on"); return; }
         const key = this._selVer + "|" + this._dataVer; let ids, bb0; if (key === this._sbKey && this._sbIds) { ids = this._sbIds; bb0 = this._sbBB; } else { ids = Array.from(this.sel).filter((i) => this.yn.get(i)); this._sbKey = key; this._sbIds = ids; this._sbBB = bb0 = ids.length ? this.bounds(ids) : null; this._sbSig = null; } if (!ids.length) { bar.classList.remove("is-on"); return; }
-        const sig = this._sbSig || (this._sbSig = ids.length + "|" + ids.map((i) => (this.yn.get(i).get("kind") || "") + (this.yn.get(i).get("locked") ? 1 : 0) + (this.yn.get(i).get("fold") ? "f" : "") + (this.yn.get(i).get("trOrig") != null ? "t" : "")).join("")); if (bar.dataset.sig !== sig) {
+        const sig = this._sbSig || (this._sbSig = window.__bsBoardActions.version + "|" + this._dataVer + "|" + ids.join() + "|" + ids.map((i) => (this.yn.get(i).get("kind") || "") + (this.yn.get(i).get("locked") ? 1 : 0) + (this.yn.get(i).get("fold") ? "f" : "") + (this.yn.get(i).get("trOrig") != null ? "t" : "")).join("")); if (bar.dataset.sig !== sig) {
           bar.dataset.sig = sig; bar.empty(); const mk = (ic, tip, fn) => { const x = bar.createDiv({ cls: "osb-sb", attr: { title: tip } }); api.setIcon(x, ic); x.onclick = (e) => fn(e); return x; };
           const hasOrig = ids.some((i) => this.yn.get(i).get("trOrig") != null); const cols = new Set(ids.map((i) => this.yn.get(i).get("color") || "")), cur = cols.size === 1 ? Array.from(cols)[0] : ""; const cb = bar.createDiv({ cls: "osb-sb osb-colorbtn", attr: { title: "Цвет" } }); const ci = cb.createSpan({ cls: "osb-cico" }); api.setIcon(ci, "lucide-palette"); const cbar = cb.createDiv({ cls: "osb-cbar" }); if (cur) cbar.style.background = cur; else cbar.classList.add("is-none"); cb.onclick = () => window.__bsColors.pick(cb, cur, (c) => this.setColor(c));
           bar.createDiv({ cls: "osb-bsep" }); mk("lucide-copy", "Дублировать (Ctrl+D)", () => this.duplicate());
@@ -1117,11 +1119,18 @@
           { const fans = ids.filter((i) => !this.yn.get(i).get("group") && this.outCount(i) >= 2); if (fans.length) { const b = mk("lucide-git-merge", "Причесать стрелки", (ev) => this.combMenu(ev, fans)); b.classList.toggle("is-on", fans.every((i) => this.yn.get(i).get("comb"))); } }
           mk("lucide-frame", "Рамка вокруг выделенных", () => this.groupSel()); if (ids.length === 2) mk("lucide-route", "Как связаны (P)", () => this.showPath()); mk("lucide-tag", "Тип карточки", (e) => this.typeMenu(e)); if (ids.length > 1) mk("lucide-align-horizontal-distribute-center", "Выровнять", (e) => this.alignMenu(e));
           const folded = ids.every((i) => this.yn.get(i).get("fold")); mk(folded ? "lucide-chevrons-up-down" : "lucide-chevrons-down-up", folded ? "Развернуть" : "Свернуть (Z)", () => this.setFold(!folded));
+          for (const def of window.__bsBoardActions.fitting(this.selectedTexts())) mk(def.icon || "lucide-puzzle", def.title, (ev) => this.runAction(def, ev)).classList.add("osb-sb-ext");
           mk("lucide-languages", "Перевести", () => this.translate(bar)); if (hasOrig) mk("lucide-undo-2", "Вернуть оригинал", () => this.restoreOrig());
           bar.createDiv({ cls: "osb-bsep" }); mk("lucide-trash-2", "Удалить (Del)", () => this.removeSel()).classList.add("is-danger");
         }
         const bb = bb0; if (!bb) { bar.classList.remove("is-on"); return; } const tl = this.screenPt(bb.x + bb.w / 2, bb.y); bar.classList.add("is-on"); const w = bar.offsetWidth || 260, rw = this.root.clientWidth;
         bar.style.left = Math.max(8, Math.min(rw - w - 8, tl.x - w / 2)) + "px"; bar.style.top = Math.max(56, tl.y - 54) + "px";
+      }
+      // brings a block of cards into the middle of the window, as large as it fits but never larger than life
+      showBlock(ids) {
+        const b = this.bounds(ids); if (!b || !this.root.clientWidth) return;
+        this.cam.k = Math.max(.08, Math.min(1, (this.root.clientWidth - 160) / b.w, (this.root.clientHeight - 190) / b.h));
+        this.cam.x = b.x + b.w / 2; this.cam.y = b.y + b.h / 2; this.applyCam();
       }
       screenPt(wx, wy) { return { x: (wx - this.cam.x) * this.cam.k + this.root.clientWidth / 2, y: (wy - this.cam.y) * this.cam.k + this.root.clientHeight / 2 }; }
       setLock(on) { if (this.ro) return; this.doc.transact(() => { for (const id of this.sel) { const m = this.yn.get(id); if (m) m.set("locked", !!on); } }); this.selBar.dataset.sig = ""; this.sync(); }
@@ -1907,6 +1916,7 @@
             { const list = Array.from(this.sel).filter((i) => this.branchKids(i)); if (list.length) { const f = list.every((i) => this.brFolded(this.yn.get(i))); it(f ? "Развернуть ветку" : "Свернуть ветку (всё, что идёт от карточки)", f ? "lucide-unfold-vertical" : "lucide-fold-vertical", () => this.setBranch(list, !f)); } }
             { const fans = Array.from(this.sel).filter((i) => this.yn.get(i) && !this.yn.get(i).get("group") && this.outCount(i) >= 2); if (fans.length && !this.ro) it("Причесать стрелки…", "lucide-git-merge", () => this.combMenu(e, fans)); }
             { const gm = this.yn.get(id); if (gm && !gm.get("group") && !this.ro) { const isMain = this.ym && this.ym.get("layoutMain") === id; it(isMain ? "Больше не главная для раскладки" : "Сделать главной для раскладки", "lucide-star", () => this.setMain(isMain ? "" : id)); } }
+            for (const def of window.__bsBoardActions.fitting(this.selectedTexts())) it(def.title, def.icon || "lucide-puzzle", () => this.runAction(def, e));
             it("Дублировать", "lucide-copy", () => { for (const s of Array.from(this.sel)) { const n = this.yn.get(s); if (n) this.addCard(n.get("x") + 30, n.get("y") + 30, n.get("text").toString()); } });
             it("Экспорт выделенного…", "lucide-image-down", () => this.exportDialog()); { const fm = this.yn.get(id); if (fm && fm.get("frame")) it("Убрать из рамки", "lucide-square-dashed", () => { this.doc.transact(() => { for (const s2 of this.sel) { const mm = this.yn.get(s2); if (mm) mm.delete("frame"); } }); }); } it("Связи выделенных: изогнуть", "lucide-spline", () => this.styleLinksOf(Array.from(this.sel), { sh: "" })); it("Связи выделенных: выпрямить", "lucide-slash", () => this.styleLinksOf(Array.from(this.sel), { sh: "straight" })); it("Рамка вокруг выделенных", "lucide-frame", () => this.groupSel()); it("Копировать текст", "lucide-clipboard", () => { const n = this.yn.get(id); if (n) navigator.clipboard.writeText(n.get("text").toString()).catch(() => {}); });
             it("На передний план", "lucide-bring-to-front", () => { const n = this.yn.get(id), e2 = this.els.get(id); if (e2) this.cards.appendChild(e2.el); });
@@ -2042,6 +2052,23 @@
     await app.vault.adapter.write(p, JSON.stringify({ v: 2, ydoc: b64(Y.encodeStateAsUpdate(d)) })); await openBoard(p);
   }
 
+  // ---------- buttons extensions put on selected cards ----------
+  // register(extension id, { id, title, icon, when(texts) -> bool, run({ path, ids, texts, event }) }) returns the way back.
+  // The button shows in the bar over the selection and in the card's menu while `when` agrees with the selected texts.
+  if (!window.__bsBoardActions) {
+    const list = new Map();
+    window.__bsBoardActions = {
+      register(owner, def) {
+        if (!owner || !def || !def.id || typeof def.run !== "function") throw new Error("bad board action");
+        const key = owner + "/" + def.id; list.set(key, def); this.version++;
+        return () => { if (list.get(key) === def) { list.delete(key); this.version++; } };
+      },
+      version: 0,
+      // an extension that throws only loses its own button
+      fitting(texts) { return Array.from(list.values()).filter((d) => { try { return !d.when || !!d.when(texts); } catch (e) { console.error("[board] action", e); return false; } }); },
+    };
+  }
+
   // ---------- cards that come from outside (extensions) ----------
   const boardLeaf = (path) => app.workspace.getLeavesOfType(VIEW).find((l) => { const st = l.getViewState().state; return (l.view && l.view.path === path) || (st && (st.path || st.file) === path); });
   const selectedCard = (path) => { const l = boardLeaf(path), v = l && l.view; return v && v.yn && v.sel && v.sel.size === 1 ? v.sel.values().next().value : null; };
@@ -2052,7 +2079,7 @@
   async function placeCards(path, cards, opts) {
     if (!Array.isArray(cards) || !cards.length || cards.length > 200) throw new Error("нет карточек для добавления");
     // `back`: the tab the user is looking at, to return to after a quiet save
-    const before = opts.back || app.workspace.activeLeaf, attachTo = opts.attach ? selectedCard(path) : null;
+    const before = opts.back || app.workspace.activeLeaf, attachTo = opts.attachTo || (opts.attach ? selectedCard(path) : null);
     let leaf = boardLeaf(path); const opened = !leaf;
     if (!leaf) { leaf = app.workspace.getLeaf("tab"); await leaf.setViewState({ type: VIEW, active: true, state: { path } }); }
     else if (opts.reveal !== false) { app.workspace.setActiveLeaf(leaf, { focus: false }); app.workspace.revealLeaf(leaf); }
@@ -2069,7 +2096,10 @@
       v.doc.transact(() => {
         cards.forEach((c, i) => {
           const m = new Y.Map(), t = new Y.Text(), w = Math.max(160, Math.min(900, c.w || 320)), text = String(c.text || "").slice(0, 100000);
-          m.set("x", x); m.set("y", y); m.set("w", w); m.set("h", tall(text, w)); m.set("color", c.color || ""); m.set("by", me.name); v.stampM(m); t.insert(0, text); m.set("text", t); v.yn.set(ids[i], m);
+          m.set("x", x); m.set("y", y); m.set("w", w); m.set("h", tall(text, w)); m.set("color", c.color || ""); m.set("by", me.name); v.stampM(m); t.insert(0, text); m.set("text", t);
+          // a picture travels inside the board file, so only data of a bounded size is taken, never an address to load
+          if (typeof c.img === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(c.img) && c.img.length <= 1600000) { m.set("img", c.img); m.set("h", Math.round(Math.max(120, Math.min(w, w * (c.ratio > 0 ? c.ratio : 1)))) + tall(text, w)); }
+          v.yn.set(ids[i], m);
         });
       });
       // The first card is the subject and stands on top; the rest hang under it in columns. Its links go only to the top
@@ -2101,7 +2131,7 @@
       // saved quietly: the user stays where they were, and a tab opened only for this goes away
       if (opened) leaf.detach();
       if (before && before !== leaf) { app.workspace.setActiveLeaf(before, { focus: true }); app.workspace.revealLeaf(before); }
-    } else { app.workspace.setActiveLeaf(leaf, { focus: true }); v.select(new Set(ids)); setTimeout(() => { if (v.yn) v.revealCard(ids[0]); }, 60); }
+    } else { app.workspace.setActiveLeaf(leaf, { focus: true }); v.select(new Set(ids)); setTimeout(() => { if (v.yn) v.showBlock(ids); }, 120); }
     return ids.length;
   }
 
