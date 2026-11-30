@@ -4,6 +4,7 @@ import { main } from "./lib/cli.mjs";
 import "./commands/vault.mjs";
 import "./commands/board.mjs";
 import "./commands/app.mjs";
+import "./commands/app-more.mjs";
 import "./commands/auto.mjs";
 import "./commands/core.mjs";
 

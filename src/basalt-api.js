@@ -5,7 +5,7 @@
 (() => {
   "use strict";
   const fs = window.require("fs"), path = window.require("path"), http = window.require("http"), crypto = window.require("crypto");
-  const API_VERSION = 2;
+  const API_VERSION = 3;
 
   const userData = () => window.electron.remote.app.getPath("userData");
   const infoFile = () => path.join(userData(), "basalt-api.json");
@@ -55,7 +55,7 @@
   function hookBoards() {
     for (const v of boardViews()) {
       if (hookedViews.has(v)) continue; hookedViews.add(v);
-      v.doc.on("update", () => { const p = v.path; clearTimeout(boardTimers.get(p)); boardTimers.set(p, setTimeout(() => emit("board-change", { path: p, cards: v.yn.size, links: v.ye.size }), 150)); });
+      v.doc.on("update", () => { const p = v.path; clearTimeout(boardTimers.get(p)); boardTimers.set(p, setTimeout(() => { if (v.yn) emit("board-change", { path: p, cards: v.yn.size, links: v.ye.size }); }, 150)); });
     }
   }
   function startEvents() {
@@ -115,7 +115,7 @@
   const rw = (v) => { if (v.ro) fail(403, "board is read-only or locked"); };
 
   const activePath = () => { const f = app.workspace.getActiveFile && app.workspace.getActiveFile(); return f ? f.path : null; };
-  const settings = () => ({ eval: false, ...readJsonFile(settingsFile()) });
+  const settings = () => ({ eval: false, share: false, ...readJsonFile(settingsFile()) });
 
   // ---------- routes ----------
   const routes = {
@@ -239,6 +239,9 @@
     "POST /v1/quit": ({ res }) => { send(res, 200, { ok: true }); setTimeout(() => window.electron.remote.app.quit(), 200); return null; },
   };
 
+  Object.assign(routes, window.__bsApiMore({ fail, needPath, needFile, readJson, readBody, viewFor, cardId, rw, settings }));
+  routes["GET /v1"] = () => ({ api: API_VERSION, routes: Object.keys(routes).map((r) => ({ route: r, description: window.__bsApiDocs[r] || "" })), extensions: window.__bsExtApi.list() });
+
   const hostOk = (h, port) => !h || h === `127.0.0.1:${port}` || h === `localhost:${port}` || h === "127.0.0.1" || h === "localhost";
   async function handle(req, res, token, port) {
     if (req.headers.origin) return send(res, 403, { error: "browser requests are not allowed" });
@@ -246,7 +249,14 @@
     const given = String(req.headers.authorization || ""), want = "Bearer " + token;
     if (given.length !== want.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(want))) return send(res, 401, { error: "bad or missing token" });
     const url = new URL(req.url, "http://127.0.0.1"), key = req.method + " " + url.pathname.replace(/\/+$/, "");
-    const route = routes[key];
+    let route = routes[key];
+    // a route an extension added: /v1/x/<extension>/<name>, the body is JSON and the answer is whatever it returns
+    const ext = !route && /^(GET|POST) \/v1\/x\/([\w.-]+\/[\w.-]+)$/.exec(key), own = ext && window.__bsExtApi.get(ext[2]);
+    if (own) route = async ({ req: r, q: query }) => {
+      const body = r.method === "POST" ? await readJson(r) : {};
+      try { const result = await own.run(body, Object.fromEntries(query)); return result === undefined ? { ok: true } : result; }
+      catch (e) { return fail(e && e.status >= 400 && e.status < 600 ? e.status : 500, String((e && e.message) || e)); }
+    };
     if (!route) return send(res, 404, { error: "unknown route", routes: Object.keys(routes) });
     const q = url.searchParams, out = await route({ req, res, q, p: safe(q.get("path")) });
     if (out === null) return; // the route answered itself (stream, quit)

@@ -7,7 +7,7 @@
 Адрес и токен лежат в `<папка данных>/basalt-api.json` (Windows: `%APPDATA%\Basalt\basalt-api.json`):
 
 ```json
-{ "port": 27124, "token": "…", "vault": "MyVault", "pid": 1234, "api": 2 }
+{ "port": 27124, "token": "…", "vault": "MyVault", "pid": 1234, "api": 3 }
 ```
 
 * каждый запрос: `Authorization: Bearer <token>`; без токена или с чужим — `401`;
@@ -56,6 +56,41 @@ console.log(await api("GET", "/v1/status"));
 | `GET /v1/events` | поток Server-Sent Events |
 | `GET /v1/settings`, `POST /v1/eval` | настройки; выполнение JS (по умолчанию выключено) |
 | `POST /v1/quit` | закрыть приложение |
+
+`GET /v1` отдаёт этот список прямо из приложения, с пояснениями и маршрутами расширений (`basalt app routes`).
+
+### Что добавилось в версии 3
+
+| метод и путь | что делает |
+| --- | --- |
+| `GET /v1/tabs`, `POST /v1/tabs/activate?id=`, `DELETE /v1/tabs?id=` | все вкладки; показать; закрыть |
+| `POST /v1/board/new?path=[&open=1]` | создать доску |
+| `POST /v1/board/append?path=[&quiet=1]` | блок связанных карточек `{"cards":[{"text","color","w"}]}` на свободное место; первая — тема; отменяется одной отменой |
+| `POST /v1/board/undo\|redo\|save\|version?path=` | отмена, повтор, запись на диск, версия в истории |
+| `GET /v1/board/find?path=&q=`, `POST /v1/board/focus?path=&id=` | найти карточки; показать карточку |
+| `PATCH /v1/board/link?path=&id=` | подпись и стороны связи |
+| `GET /v1/board/activity?path=[&limit=]` | последние действия |
+| `GET/POST/DELETE /v1/share` | открытые ссылки; открыть ссылку на доску (`path`); остановить (`path` или `all=1`) |
+| `POST/DELETE /v1/share/files?path=` | раздать файлы `{"files":["C:/полный/путь"]}`; убрать (`id`) |
+| `GET /v1/extensions`, `POST /v1/extensions/enable\|disable?id=`, `DELETE /v1/extensions?id=` | расширения |
+| `POST /v1/extensions/install[?repo=owner/name]` | без `repo` тело — ZIP в base64; приложение спрашивает подтверждение на экране, запрос ждёт ответа |
+| `GET /v1/extensions/routes`, `GET\|POST /v1/x/<расширение>/<имя>` | маршруты расширений |
+
+**Раздача по ссылке** делает доску и добавленные файлы доступными из интернета, поэтому открыть ссылку и добавить файл через API можно только после `basalt app settings share on` на этом компьютере. Токен сам это включить не может. Пока настройка включена, любая программа с токеном может раздать любой файл, доступный вам: выключайте её после использования (`share off`). Остановить ссылку можно всегда.
+
+**Свой маршрут из расширения:**
+
+```js
+const off = window.__bsExtApi.register(this.manifest.id, "hello", { description: "что делает", run: (body, query) => ({ hi: body.name }) });
+this.register(off);   // маршрут исчезает вместе с расширением
+// POST /v1/x/<id расширения>/hello   ·   basalt app ext call <id> hello "{\"name\":\"x\"}"
+```
+
+Ошибка со свойством `status` превращается в такой HTTP-код.
+
+**OSINT** (если расширение включено): `POST /v1/x/basalt-osint/checks` — список разделов; `POST /v1/x/basalt-osint/search` — тело
+`{"query":"example.com","visit":false,"audit":false,"permission":"example.com","only":["dns"],"save":{"to":"note|board","folder":"OSINT","target":""}}`.
+Аудит выполняется, только если `permission` повторяет проверяемый домен: это ваше подтверждение, что сайт ваш или владелец разрешил.
 
 ### Доски через API
 

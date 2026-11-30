@@ -92,6 +92,10 @@ paths:
     patch: { summary: "Edit a card (id may be a unique prefix)", parameters: [{ $ref: "#/components/parameters/boardPath" }, { name: id, in: query, required: true, schema: { type: string } }, { $ref: "#/components/parameters/open" }], requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/CardInput" } } } }, responses: { "200": { description: "{ok,id}" }, "404": { $ref: "#/components/responses/E404" } } }
     delete: { summary: Delete a card and its links, parameters: [{ $ref: "#/components/parameters/boardPath" }, { name: id, in: query, required: true, schema: { type: string } }, { $ref: "#/components/parameters/open" }], responses: { "200": { description: "{ok,id,linksRemoved}" } } }
   /v1/board/link:
+    patch:
+      summary: "change a link (id)"
+      responses:
+        "200": { description: ok }
     post: { summary: Add a link between two cards, parameters: [{ $ref: "#/components/parameters/boardPath" }, { $ref: "#/components/parameters/open" }], requestBody: { content: { application/json: { schema: { type: object, required: [a, b], properties: { a: { type: string }, b: { type: string }, label: { type: string }, sa: { type: string }, sb: { type: string } } } } } }, responses: { "200": { description: "{ok,id}" } } }
     delete: { summary: Delete a link, parameters: [{ $ref: "#/components/parameters/boardPath" }, { name: id, in: query, required: true, schema: { type: string } }, { $ref: "#/components/parameters/open" }], responses: { "200": { description: "{ok,id}" }, "404": { $ref: "#/components/responses/E404" } } }
   /v1/board/layout:
@@ -107,3 +111,118 @@ paths:
     post: { summary: "Run JavaScript inside the app. OFF unless basalt-api-settings.json contains {\"eval\": true}. Body is the code; the value of an expression (or `return`) comes back.", requestBody: { content: { text/plain: { schema: { type: string } } } }, responses: { "200": { description: "{ok,result}" }, "403": { $ref: "#/components/responses/E403" } } }
   /v1/quit:
     post: { summary: Quit the app, responses: { "200": { description: "{ok}" } } }
+  /v1:
+    get:
+      summary: "this list"
+      responses:
+        "200": { description: ok }
+  /v1/tabs:
+    get:
+      summary: "every tab with its id"
+      responses:
+        "200": { description: ok }
+    delete:
+      summary: "close a tab (id)"
+      responses:
+        "200": { description: ok }
+  /v1/tabs/activate:
+    post:
+      summary: "show a tab (id)"
+      responses:
+        "200": { description: ok }
+  /v1/board/new:
+    post:
+      summary: "create a board (path, open=1)"
+      responses:
+        "200": { description: ok }
+  /v1/board/append:
+    post:
+      summary: "add a block of linked cards (path, quiet=1; body {cards:[{text,color,w}]})"
+      responses:
+        "200": { description: ok }
+  /v1/board/undo:
+    post:
+      summary: "undo"
+      responses:
+        "200": { description: ok }
+  /v1/board/redo:
+    post:
+      summary: "redo"
+      responses:
+        "200": { description: ok }
+  /v1/board/find:
+    get:
+      summary: "cards with a text (q)"
+      responses:
+        "200": { description: ok }
+  /v1/board/focus:
+    post:
+      summary: "select and show a card (id)"
+      responses:
+        "200": { description: ok }
+  /v1/board/activity:
+    get:
+      summary: "recent activity (limit)"
+      responses:
+        "200": { description: ok }
+  /v1/board/version:
+    post:
+      summary: "save a version now"
+      responses:
+        "200": { description: ok }
+  /v1/board/save:
+    post:
+      summary: "write the board to disk now"
+      responses:
+        "200": { description: ok }
+  /v1/share:
+    get:
+      summary: "links that are open"
+      responses:
+        "200": { description: ok }
+    post:
+      summary: "open a link to a board (path; needs `settings share on`)"
+      responses:
+        "200": { description: ok }
+    delete:
+      summary: "stop a link (path, or all=1)"
+      responses:
+        "200": { description: ok }
+  /v1/share/files:
+    post:
+      summary: "hand out files by an open link (path; body {files:[full paths]})"
+      responses:
+        "200": { description: ok }
+    delete:
+      summary: "stop handing out a file (path, id)"
+      responses:
+        "200": { description: ok }
+  /v1/extensions:
+    get:
+      summary: "installed extensions"
+      responses:
+        "200": { description: ok }
+    delete:
+      summary: "remove (id)"
+      responses:
+        "200": { description: ok }
+  /v1/extensions/install:
+    post:
+      summary: "install (repo=owner/name, or body: ZIP in base64); the app asks the user"
+      responses:
+        "200": { description: ok }
+  /v1/extensions/enable:
+    post:
+      summary: "enable (id)"
+      responses:
+        "200": { description: ok }
+  /v1/extensions/disable:
+    post:
+      summary: "disable (id)"
+      responses:
+        "200": { description: ok }
+  /v1/extensions/routes:
+    get:
+      summary: "routes added by extensions"
+      responses:
+        "200": { description: ok }

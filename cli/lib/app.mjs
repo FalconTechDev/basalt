@@ -24,12 +24,12 @@ const qs = (q) => {
 
 export class App {
   constructor(opts = {}, env = process.env) { this.info = apiInfo(opts, env); }
-  request(method, route, { query, body } = {}) {
+  request(method, route, { query, body, timeout = 30000 } = {}) {
     return new Promise((resolve, reject) => {
       const data = body === undefined ? null : typeof body === "string" ? body : JSON.stringify(body);
       const headers = { Authorization: "Bearer " + this.info.token };
       if (data !== null) { headers["Content-Length"] = Buffer.byteLength(data); headers["Content-Type"] = typeof body === "string" ? "text/plain" : "application/json"; }
-      const req = http.request({ host: this.info.host, port: this.info.port, method, path: route + qs(query), headers, timeout: 30000 }, (res) => {
+      const req = http.request({ host: this.info.host, port: this.info.port, method, path: route + qs(query), headers, timeout }, (res) => {
         const chunks = []; res.on("data", (c) => chunks.push(c));
         res.on("end", () => {
           const text = Buffer.concat(chunks).toString("utf8"); let val = text;

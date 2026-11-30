@@ -52,15 +52,16 @@ register([
     },
   },
   {
-    name: "app settings", usage: "app settings [eval on|off]", spec: A,
-    ru: "Настройки API. `eval on|off` пишет флаг в basalt-api-settings.json в папке данных приложения (только локально).", en: "API settings. `eval on|off` writes the flag to basalt-api-settings.json in the app data folder (local only).",
+    name: "app settings", usage: "app settings [eval|share on|off]", spec: A,
+    ru: "Настройки API. `eval on|off` (выполнение кода) и `share on|off` (открытие ссылок на доски) пишутся в basalt-api-settings.json в папке данных приложения (только локально).", en: "API settings. `eval on|off` (running code) and `share on|off` (opening links to boards) are written to basalt-api-settings.json in the app data folder (local only).",
     run(ctx) {
       const f = settingsPath(ctx.env); let j = {}; try { j = JSON.parse(fs.readFileSync(f, "utf8")); } catch { /* none */ }
-      if (ctx.args[0] === "eval") {
-        if (!["on", "off"].includes(ctx.args[1])) throw usage("eval on|off");
-        j.eval = ctx.args[1] === "on"; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(j, null, 2));
+      if (ctx.args.length) {
+        const [key, val] = ctx.args;
+        if (!["eval", "share"].includes(key) || !["on", "off"].includes(val)) throw usage("eval|share on|off");
+        j[key] = val === "on"; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(j, null, 2));
       }
-      ctx.result({ eval: !!j.eval, file: f }, `eval: ${j.eval ? "on" : "off"}  (${f})`, true);
+      ctx.result({ eval: !!j.eval, share: !!j.share, file: f }, `eval: ${j.eval ? "on" : "off"}  share: ${j.share ? "on" : "off"}  (${f})`, true);
     },
   },
   {

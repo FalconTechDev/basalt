@@ -69,6 +69,24 @@ basalt board history restore Plans/q1 -1                            # перед
 
 `app status`, `app open <файл>`, `app commands`, `app run-command <id>`, `app search`, `app graph`, `app events` (поток JSON-строк), `app request GET /v1/status` (произвольный запрос), `app board list|show|card add|card edit|card delete|link add|link delete|layout` (для открытых досок, `--open` откроет её сама). Токен и порт берутся из `basalt-api.json`; переопределить: `--api-info <файл>`, `BASALT_API_INFO`, `BASALT_USER_DATA`, либо `BASALT_API_URL` + `BASALT_API_TOKEN`.
 
+Всё остальное в запущенном приложении:
+
+| команда | что делает |
+| --- | --- |
+| `app routes [фильтр]` | все маршруты API с пояснениями |
+| `app tabs`, `app tab show\|close <id>` | вкладки |
+| `app board new\|undo\|redo\|save\|version <доска>` | доска целиком |
+| `app board append <доска> <cards.json\|@файл\|->` | блок связанных карточек |
+| `app board find <доска> <текст>`, `focus <доска> <id>`, `link edit <доска> <id> --label L`, `activity <доска>` | карточки, связи, история действий |
+| `app share list\|start\|stop`, `app share add <доска> <файл…>`, `app share remove <доска> <id>` | раздача по ссылке (`start` и `add` после `app settings share on`) |
+| `app ext list\|install\|enable\|disable`, `app ext remove <id> --yes` | расширения; установку подтверждаете в окне Basalt |
+| `app ext call <расширение> <маршрут> [json]` | маршрут расширения |
+| `osint <что> [--visit] [--audit --permission домен] [--only dns,tls] [--save-note папка \| --save-board доска \| --new-board папка]` | проверка через расширение OSINT; `osint --checks` — список разделов |
+
+```powershell
+node cli/basalt.mjs osint example.com --visit --new-board OSINT
+```
+
 `app eval "<js>" --yes` — выполнить JavaScript внутри приложения. По умолчанию **выключено**: сначала `basalt app settings eval on` (пишет флаг в `basalt-api-settings.json` в папке данных приложения), затем явный `--yes`. Выключить: `basalt app settings eval off`.
 
 ## Автоматизация
