@@ -1017,8 +1017,9 @@
             if (plan.arrows === "route") this.putRoute(id, plan.routes.get(id), by); else if (plan.arrows !== "keep") { for (const k of ["sa", "sb", "rt", "rk"]) if (e.get(k) != null) e.delete(k); }
           }
         });
-        const step = this.um && this.um.undoStack[this.um.undoStack.length - 1]; this.um && this.um.stopCapturing(); this.syncEdges(); this.fit(true);
+        const step = this.um && this.um.undoStack[this.um.undoStack.length - 1]; this.um && this.um.stopCapturing(); this.syncEdges();
         if (quiet) return;
+        this.fit(true);
         const f = document.createDocumentFragment(); f.append("Раскладка применена. "); const b = document.createElement("button"); b.textContent = "Вернуть назад"; b.style.marginLeft = "8px"; f.append(b); const n = new api.Notice(f, 7000);
         b.onclick = () => { n.hide(); if (!this.um || this.um.undoStack[this.um.undoStack.length - 1] !== step) { new api.Notice("После раскладки были другие изменения: отмените их по Ctrl+Z"); return; } this.animate(); this.undo(); this.syncEdges(); this.fit(true); };
       }

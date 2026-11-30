@@ -1,7 +1,6 @@
-// The layout panel of the board, in three tabs. "Расстановка" and "Оформление" draw the result over the board before
-// anything changes (positions from basalt-layout.js, written by the board's applyPlan). "Инструменты" are seen on the
-// board at once, but are only a draft: "Применить" keeps them, leaving without it puts the board back. The panel
-// closes only when asked to, and asks before it throws anything away.
+// The layout panel of the board, in three tabs. Everything chosen in it is seen on the board itself at once and is
+// one draft for all the tabs: "Применить" keeps it (the panel stays open), "Отменить" puts the board back as it was
+// at the last "Применить", and closing the panel with a draft asks first.
 (() => {
   "use strict";
   const NS = "http://www.w3.org/2000/svg";
@@ -296,24 +295,21 @@
     const api = window.__bsApi, root = view.root, camKeep = Object.assign({}, view.cam);
     const chosen = new Set(Array.from(view.sel).filter((i) => view.yn.get(i)));
     const savedMain = (view.ym && view.ym.get("layoutMain")) || "";
-    const o = Object.assign(remembered(), { tab: "place", scope: chosen.size ? "pick" : "all", picked: chosen, root: "", main: view.yn.get(savedMain) ? savedMain : "", from: "origin", choosing: false, aiming: false }, init || {});
+    const o = Object.assign(remembered(), { tab: "place", scope: chosen.size ? "pick" : "all", picked: chosen, root: "", main: view.yn.get(savedMain) ? savedMain : "", from: "origin", aiming: false }, init || {});
     if (o.type === "origin" && !originOf(view)) o.type = "smart";
     const svg = document.createElementNS(NS, "svg"); svg.setAttribute("class", "osb-pv"); view.world.appendChild(svg);
-    const frameLayer = document.createElementNS(NS, "g"), linkLayer = document.createElementNS(NS, "g"), cardLayer = document.createElementNS(NS, "g"); svg.append(frameLayer, linkLayer, cardLayer);
+    const markLayer = document.createElementNS(NS, "g"); svg.appendChild(markLayer);
     const panel = root.createDiv({ cls: "osb-lp" });
     for (const t of ["pointerdown", "dblclick", "wheel", "contextmenu", "click"]) panel.addEventListener(t, (ev) => ev.stopPropagation());
-    root.classList.add("is-previewing"); view.select(new Set());
-    const els = new Map(); let cur = null, turn = 0, timer = 0;
+    root.classList.add("is-laying"); view.select(new Set());
+    let cur = null, turn = 0, timer = 0;
     const titleOf = (m) => String((m && m.get("text")) || "").split("\n").map((q) => q.replace(/^[#>\-*\s]+/, "").replace(/\*\*|`|\[\[|\]\]/g, "").trim()).find(Boolean) || "";
-    // while the person is choosing cards the picture shows the board as it is
-    const asIs = () => o.tab === "tools" || o.aiming || (o.scope === "pick" && o.choosing);
-
-    const head = panel.createDiv({ cls: "osb-lp-head" }); api.setIcon(head.createSpan({ cls: "osb-lp-icon" }), "lucide-layout-dashboard"); const ht = head.createDiv({ cls: "osb-lp-ht" }); ht.createDiv({ cls: "osb-lp-title", text: "Умная раскладка" }); const sub = ht.createDiv({ cls: "osb-lp-sub" });
+    const head = panel.createDiv({ cls: "osb-lp-head" }); api.setIcon(head.createSpan({ cls: "osb-lp-icon" }), "lucide-layout-dashboard"); head.createDiv({ cls: "osb-lp-title", text: "Умная раскладка" });
     const xb = head.createEl("button", { cls: "osb-lp-close", attr: { title: "Закрыть (Esc)", "aria-label": "Закрыть" } }); api.setIcon(xb, "lucide-x");
     const tabs = panel.createDiv({ cls: "osb-lp-tabs", attr: { role: "tablist" } });
     const body = panel.createDiv({ cls: "osb-lp-body" });
     const foot = panel.createDiv({ cls: "osb-lp-foot" }), info = foot.createDiv({ cls: "osb-lp-info" }), row = foot.createDiv({ cls: "osb-lp-btns" });
-    const no = row.createEl("button", { text: "Отмена" }), yes = row.createEl("button", { text: "Применить", cls: "mod-cta" });
+    const no = row.createEl("button", { text: "Отменить" }), yes = row.createEl("button", { text: "Применить", cls: "mod-cta" });
     const syncers = [], sync = () => syncers.forEach((f) => f());
     for (const [v, text, icon] of [["place", "Расстановка", "lucide-layout-grid"], ["look", "Оформление", "lucide-palette"], ["tools", "Инструменты", "lucide-wrench"]]) { const b = tabs.createEl("button", { cls: "osb-lp-tab", attr: { "data-tab": v, role: "tab" } }); api.setIcon(b.createSpan(), icon); b.createSpan({ text }); b.onclick = () => set({ tab: v }); syncers.push(() => { b.classList.toggle("is-on", o.tab === v); b.setAttribute("aria-selected", String(o.tab === v)); }); }
 
@@ -329,12 +325,12 @@
     };
 
     // ================= choosing cards: on every tab
-    const what = section("place look tools"); const whatHead = what.createDiv({ cls: "osb-lp-h" });
-    const scopeBox = seg(what, "scope", [["all", "Всю доску"], ["pick", "Только выбранное"]], "is-two");
-    syncers.push(() => { scopeBox.style.display = o.tab === "tools" ? "none" : ""; whatHead.setText(o.tab === "tools" ? "Выбрано: " + o.picked.size : "Что менять"); });
+    const what = section("place look tools");
+    const scopeBox = seg(what, "scope", [["all", "Вся доска"], ["pick", "Выбранное"]], "is-two");
+    syncers.push(() => { scopeBox.style.display = o.tab === "tools" ? "none" : ""; });
     const pickBox = what.createDiv({ cls: "osb-lp-pick" });
-    const chooseBtn = pickBox.createEl("button", { cls: "osb-lp-choose" });
-    chooseBtn.onclick = () => set({ choosing: !o.choosing });
+    const countLine = pickBox.createDiv({ cls: "osb-lp-count" });
+    syncers.push(() => countLine.setText(o.picked.size ? "Выбрано: " + o.picked.size : "Щелчок по карточке · Shift + мышь — область"));
     const tools = pickBox.createDiv({ cls: "osb-lp-tools" });
     const tool = (text, tip, fn) => { const b = tools.createEl("button", { text, attr: { title: tip } }); b.onclick = () => { fn(); set({ picked: o.picked }); }; };
     tool("Все", "Выбрать всё", () => { for (const id of view.yn.keys()) if (!view.hidIn(id)) o.picked.add(id); });
@@ -350,8 +346,7 @@
     const frameList = view.layNodes().filter((n) => n.group).sort((a, b) => a.title.localeCompare(b.title, "ru", { numeric: true }));
     const chips = pickBox.createDiv({ cls: "osb-lp-chips" });
     for (const f of frameList) { const b = chips.createEl("button", { cls: "osb-lp-chip", text: f.title.split("\n")[0].replace(/^#+\s*/, "").slice(0, 28) || "Рамка" }); b.onclick = () => { if (o.picked.has(f.id)) { o.picked.delete(f.id); for (const id of view.membersOf(f.id)) o.picked.delete(id); } else o.picked.add(f.id); set({ picked: o.picked }); }; syncers.push(() => b.classList.toggle("is-on", o.picked.has(f.id))); }
-    pickBox.createDiv({ cls: "osb-lp-hint", text: "Щёлкайте по карточкам и заголовкам рамок. Shift + протянуть мышью выделяет область." });
-    syncers.push(() => { pickBox.style.display = o.tab === "tools" || o.scope === "pick" ? "" : "none"; chooseBtn.style.display = o.tab === "tools" ? "none" : ""; chooseBtn.setText(o.choosing ? "Готово, показать результат" : "Выбрать на доске · выбрано " + o.picked.size); chooseBtn.classList.toggle("mod-cta", o.choosing); });
+    syncers.push(() => { pickBox.style.display = o.tab === "tools" || o.scope === "pick" ? "" : "none"; });
 
     // ================= tab: placing
     const fromSec = section("place"); label(fromSec, "Строить от").classList.add("is-first");
@@ -360,12 +355,7 @@
 
     const how = section("place", "Тип раскладки"); const typeGrid = seg(how, "type", TYPES, "is-grid");
     syncers.push(() => { const b = typeGrid.querySelector('[data-v="origin"]'); if (b) b.style.display = originOf(view) ? "" : "none"; });
-    const seenLine = how.createDiv({ cls: "osb-lp-hint osb-lp-seen" });
-    const SEEN = { frames: "рамки: они остаются блоками, порядок по номерам и чтению", tree: "дерево", mind: "много веток из одного центра", chain: "цепочки", net: "сеть с перекрёстными связями", groups: "несколько отдельных групп", loose: "карточки без связей" };
-    const NAMED = { lr: "дерево слева направо", td: "дерево сверху вниз", mind: "карта мыслей", smart: "блоки по порядку" };
-    syncers.push(() => { const k = cur && o.type === "smart" && cur.seen; seenLine.style.display = k ? "" : "none"; if (k) seenLine.setText("Увидел на доске " + SEEN[k] + ". Строю: " + (NAMED[cur.type] || "блоки по порядку") + "."); });
-
-    const mainBox = how.createDiv(); label(mainBox, "Главная карточка: стоит на месте, остальное строится от неё");
+    const mainBox = how.createDiv(); label(mainBox, "Главная карточка");
     const mainRow = mainBox.createDiv({ cls: "osb-lp-main" });
     const mainSel = mainRow.createEl("select", { cls: "dropdown" });
     mainSel.createEl("option", { text: "Не выбрана", attr: { value: "" } });
@@ -382,8 +372,7 @@
 
     // ================= tab: looks
     const look = section("look", "Карточки");
-    label(look, "Размеры").classList.add("is-first"); seg(look, "size", [["grow", "Сохранять"], ["keep", "Строго как есть"], ["fit", "По тексту"]]);
-    look.createDiv({ cls: "osb-lp-hint", text: "«Сохранять»: ваши размеры остаются, карточка растёт, только если текст не помещается. «По тексту»: ширина и высота подбираются под содержимое." });
+    label(look, "Размеры").classList.add("is-first"); seg(look, "size", [["keep", "Как есть"], ["grow", "Под текст"], ["fit", "Подогнать"]]);
     label(look, "Ширина"); seg(look, "width", [[0, "Как есть"], [240, "Узкие"], [320, "Средние"], [440, "Широкие"]]);
     label(look, "Цвет"); swatches(look, "ccolor", [["keep", "Как есть"], ["frame", "По рамкам"], ["level", "По уровням"], ["branch", "По веткам"], ["none", "Без цвета"]]);
     const lines = section("look", "Стрелки");
@@ -399,35 +388,61 @@
     const NODE_KEYS = ["x", "y", "w", "h", "color", "frame", "comb", "lo", "fold", "br"], EDGE_KEYS = ["sh", "ls", "ad", "ec", "sa", "sb", "rt", "rk"];
     const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
     const snapshot = () => { const res = new Map(); for (const [kind, map, keys] of [["n", view.yn, NODE_KEYS], ["e", view.ye, EDGE_KEYS]]) for (const [id, m] of map.entries()) res.set(kind + id, keys.map((k) => m.get(k))); return res; };
-    const draft = new Map(); // "n<id> <key>" -> { kind, id, key, from, to }
-    const note = (before) => {
-      for (const [full, now] of snapshot()) {
+    // two records of the same shape ("n<id> <key>" -> { kind, id, key, from, to }): the draft is everything not yet
+    // applied; the layer is what the chosen settings wrote, so that another choice replaces it instead of piling up
+    const draft = new Map(), layer = new Map();
+    const note = (book, before, now) => {
+      for (const [full, vals] of now) {
         const was = before.get(full); if (!was) continue; const kind = full[0], id = full.slice(1), keys = kind === "n" ? NODE_KEYS : EDGE_KEYS;
-        keys.forEach((key, i) => { if (same(was[i], now[i])) return; const tag = full + " " + key, entry = draft.get(tag); if (entry) { entry.to = now[i]; if (same(entry.from, entry.to)) draft.delete(tag); } else draft.set(tag, { kind, id, key, from: was[i], to: now[i] }); });
+        keys.forEach((key, i) => { if (same(was[i], vals[i])) return; const tag = full + " " + key, entry = book.get(tag); if (entry) { entry.to = vals[i]; if (same(entry.from, entry.to)) book.delete(tag); } else book.set(tag, { kind, id, key, from: was[i], to: vals[i] }); });
       }
     };
-    // runs something that changes the board and remembers what it changed
-    const track = (fn) => { const before = snapshot(), done = () => { view.flush(); note(before); }; const r = fn(); if (r && r.then) return r.then(() => { done(); }); done(); return r; };
+    // runs something that changes the board (at once, not async) and remembers what it changed
+    const track = (fn, alsoLayer) => { view.flush(); const before = snapshot(); fn(); view.flush(); const now = snapshot(); note(draft, before, now); if (alsoLayer) note(layer, before, now); };
     const draftCount = () => new Set(Array.from(draft.values()).filter((q) => q.key !== "lo").map((q) => q.kind + q.id)).size;
+    const redraw = () => { view._brVer = (view._brVer || 0) + 1; view.fullDirty = true; view.sync(); };
     // puts back what is still as this panel left it; what someone else changed since is not touched
-    const discard = () => {
-      if (!draft.size || !view.doc) { draft.clear(); return; }
+    const revert = (book) => {
+      if (!book.size || !view.doc) { book.clear(); return; }
       view.um && view.um.stopCapturing();
-      view.doc.transact(() => { for (const q of draft.values()) { const m = (q.kind === "n" ? view.yn : view.ye).get(q.id); if (!m || !same(m.get(q.key), q.to)) continue; if (q.from === undefined) m.delete(q.key); else m.set(q.key, q.from); } });
-      view.um && view.um.stopCapturing(); draft.clear(); view._brVer = (view._brVer || 0) + 1; view.fullDirty = true; view.sync();
+      view.doc.transact(() => { for (const q of book.values()) { const m = (q.kind === "n" ? view.yn : view.ye).get(q.id); if (!m || !same(m.get(q.key), q.to)) continue; if (q.from === undefined) m.delete(q.key); else m.set(q.key, q.from); } });
+      view.um && view.um.stopCapturing(); book.clear();
     };
-    // a changed setting of placing or looks: its preview is waiting to be applied
-    let touched = false;
-    const planChanges = () => (cur && !cur.empty ? cur.pos.size + cur.colors.size + cur.edges.size : 0);
-    const waiting = () => touched && planChanges() > 0;
+    const discard = () => { turn++; clearTimeout(timer); layer.clear(); if (!draft.size) return; view.animate(); revert(draft); redraw(); };
+    const LAYER_KEYS = ["type", "size", "width", "ccolor", "arrows", "line", "head", "ecolor"];
+    // keeps what the settings have done and shows them as untouched again, so that nothing done later can take it back
+    const settle = () => { turn++; clearTimeout(timer); layer.clear(); for (const k of LAYER_KEYS) o[k] = DEFAULTS[k]; };
+    const settingsOn = () => LAYER_KEYS.some((k) => o[k] !== DEFAULTS[k]);
 
-    // after a tool the picture is drawn again from the board itself
-    const after = () => { view.flush(); cur = null; drawByColor(); sync(); paint(false); if (!asIs()) rebuild(false); };
-    const edit = (fn, move) => { track(() => { if (move) view.animate(); view.um && view.um.stopCapturing(); view.doc.transact(fn); view.um && view.um.stopCapturing(); view.syncEdges(); }); after(); };
+    // the settings as they are now, written over the board without what they wrote the last time
+    let queue = Promise.resolve();
+    function recompose(look) {
+      const mine = ++turn;
+      queue = queue.then(async () => {
+        if (mine !== turn || view._pv !== st) return;
+        const places = (list) => list.some((q) => q.kind === "n" && "xywh".includes(q.key));
+        let moved = places(Array.from(layer.values()));
+        if (layer.size) { view.animate(); track(() => { revert(layer); redraw(); }); }
+        cur = null;
+        if (settingsOn()) {
+          const next = await plan(view, o); if (mine !== turn || view._pv !== st) return;
+          cur = next; if (next.pos.size) moved = true;
+          if (!next.empty) track(() => view.applyPlan(next, true), true);
+        }
+        sync(); paint(); if (moved && look) fitNow();
+      }).catch((er) => { console.error("[board] layout", er); new api.Notice("Не удалось построить раскладку"); });
+      return queue;
+    }
+
+    // after a tool: what the settings had done becomes part of the draft, and their choices are cleared
+    const after = () => { cur = null; drawByColor(); sync(); paint(); };
+    const edit = (fn, move) => { settle(); track(() => { if (move) view.animate(); view.um && view.um.stopCapturing(); view.doc.transact(fn); view.um && view.um.stopCapturing(); view.syncEdges(); }); after(); };
+    // for the actions of the board that work by themselves, some of them over several frames
+    const act0 = async (fn) => { settle(); view.flush(); const before = snapshot(); await fn(); view.flush(); note(draft, before, snapshot()); after(); };
 
     const textSec = section("tools"); const textBtn = textSec.createEl("button", { cls: "osb-lp-wide osb-lp-showtext" }); let shortIds = [];
-    const countShort = async () => { const short = await view.hiddenText(); if (view._pv !== st) return; shortIds = Array.from(short.keys()); textSec.classList.toggle("is-empty", !shortIds.length); textBtn.setText("Показать весь текст: обрезан в карточках — " + shortIds.length); };
-    textSec.classList.add("is-empty"); textBtn.onclick = () => { view.um && view.um.stopCapturing(); view.animate(); track(() => view.showAllText(shortIds)).then(() => { view.um && view.um.stopCapturing(); after(); countShort(); }); };
+    const countShort = async () => { const short = await view.hiddenText(); if (view._pv !== st) return; shortIds = Array.from(short.keys()); textSec.classList.toggle("is-empty", !shortIds.length); textBtn.setText("Показать весь текст (" + shortIds.length + ")"); };
+    textSec.classList.add("is-empty"); textBtn.onclick = () => { view.um && view.um.stopCapturing(); view.animate(); act0(() => view.showAllText(shortIds)).then(() => { view.um && view.um.stopCapturing(); countShort(); }); };
 
     const paintSec = section("tools", "Покрасить");
     const paintRow = paintSec.createDiv({ cls: "osb-lp-dots" });
@@ -438,7 +453,8 @@
 
     // where every card stood before any tool moved it: the original view if the board still remembers it, else the view
     // the panel was opened on
-    const start = (() => { const known = originOf(view); return new Map(Array.from(view.yn.entries(), ([id, m]) => [id, (known && known.get(id)) || { x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h") }])); })();
+    const takeStart = () => { const known = originOf(view); return new Map(Array.from(view.yn.entries(), ([id, m]) => [id, (known && known.get(id)) || { x: m.get("x"), y: m.get("y"), w: m.get("w"), h: m.get("h") }])); };
+    let start = takeStart();
     let layered = false;
     const keepStart = () => { for (const [id, m] of view.yn.entries()) { const q = start.get(id); if (q) m.set("lo", [q.x, q.y, q.w, q.h, m.get("x"), m.get("y"), m.get("w"), m.get("h")].map(Math.round).join(",")); } };
 
@@ -472,14 +488,13 @@
     const grid = alignSec.createDiv({ cls: "osb-lp-align" });
     for (const [kind, tip, icon] of [["left", "По левому краю", "lucide-align-start-vertical"], ["centerx", "По центру по горизонтали", "lucide-align-center-vertical"], ["right", "По правому краю", "lucide-align-end-vertical"], ["top", "По верхнему краю", "lucide-align-start-horizontal"], ["centery", "По центру по вертикали", "lucide-align-center-horizontal"], ["bottom", "По нижнему краю", "lucide-align-end-horizontal"], ["spreadx", "Равные промежутки по горизонтали", "lucide-align-horizontal-distribute-center"], ["spready", "Равные промежутки по вертикали", "lucide-align-vertical-distribute-center"], ["samew", "Одинаковая ширина", "lucide-move-horizontal"], ["sameh", "Одинаковая высота", "lucide-move-vertical"]]) { const b = grid.createEl("button", { attr: { title: tip, "aria-label": tip, "data-align": kind } }); api.setIcon(b, icon); b.onclick = () => align(kind); }
     const snapBtn = alignSec.createEl("button", { cls: "osb-lp-wide", text: "Подравнять почти ровные ряды и колонки", attr: { "data-align": "snap" } }); snapBtn.onclick = () => align("snap");
-    { const l = alignSec.createEl("label", { cls: "osb-pvck osb-lp-layer" }), box = l.createEl("input", { attr: { type: "checkbox" } }); l.createSpan({ cls: "osb-pvsw" }); l.createSpan({ text: "Накладывать на предыдущее" }); box.onchange = () => { layered = box.checked; hint.setText(text()); };
-      const text = () => (layered ? "Каждая кнопка меняет то, что получилось после прошлой." : "Каждая кнопка считает от исходного вида: прошлая проба заменяется новой."); const hint = alignSec.createDiv({ cls: "osb-lp-hint", text: text() }); }
+    { const l = alignSec.createEl("label", { cls: "osb-pvck osb-lp-layer" }), box = l.createEl("input", { attr: { type: "checkbox" } }); l.createSpan({ cls: "osb-pvsw" }); l.createSpan({ text: "Накладывать на предыдущее" }); box.onchange = () => { layered = box.checked; }; }
 
     const arrowSec = section("tools", "Пучки стрелок");
     // without a choice: the real fans (three arrows and more); a board that has none gets its cards with two
     const fans = () => { const all = targets(true); if (o.picked.size) return all.filter((i) => view.outCount(i) >= 2); const big = all.filter((i) => view.outCount(i) >= 3); return big.length ? big : all.filter((i) => view.outCount(i) >= 2); };
-    const drawBundles = bundleChooser(arrowSec, () => { const v = new Set(fans().map((i) => view.yn.get(i).get("comb") || "")); return v.size === 1 ? Array.from(v)[0] : null; }, (value) => { const ids = fans(); if (!ids.length) { new api.Notice("Нужны карточки, из которых выходит несколько стрелок"); return; } track(() => view.setComb(ids, value)); after(); });
-    const fanHint = arrowSec.createDiv({ cls: "osb-lp-hint" }); syncers.push(() => { drawBundles(); const n = fans().length; fanHint.setText(!n ? (o.picked.size ? "У выбранных карточек нет двух выходящих стрелок" : "На доске нет карточек с несколькими стрелками") : (o.picked.size ? "Применится к выбранным карточкам: " : "Применится ко всем карточкам с несколькими стрелками: ") + n); });
+    const drawBundles = bundleChooser(arrowSec, () => { const v = new Set(fans().map((i) => view.yn.get(i).get("comb") || "")); return v.size === 1 ? Array.from(v)[0] : null; }, (value) => { const ids = fans(); if (!ids.length) { new api.Notice("Нужны карточки, из которых выходит несколько стрелок"); return; } act0(() => view.setComb(ids, value)); });
+    syncers.push(() => drawBundles());
     label(arrowSec, "Форма стрелок выбранного");
     const shapes = arrowSec.createDiv({ cls: "osb-lp-seg" });
     for (const [v, text] of [["route", "В обход"], ["", "Плавные"], ["elbow", "Уголком"], ["straight", "Прямые"]]) { const b = shapes.createEl("button", { cls: "osb-lp-b", text, attr: { "data-shape": v } }); b.onclick = () => {
@@ -490,53 +505,27 @@
 
     const more = section("tools", "Доска");
     const act = (text, icon, fn) => { const b = more.createEl("button", { cls: "osb-lp-wide" }); api.setIcon(b.createSpan(), icon); b.createSpan({ text }); b.onclick = () => fn(b); return b; };
-    act("Свернуть все ветки и рамки", "lucide-chevrons-down-up", () => { track(() => view.foldEverything(true)); after(); fitNow(); });
-    act("Развернуть всё", "lucide-chevrons-up-down", () => { track(() => view.foldEverything(false)); after(); fitNow(); });
-    const back = act("Вернуть исходный вид", "lucide-history", async () => { const p = await plan(view, Object.assign({}, o, { scope: "all", type: "origin", size: "keep", width: 0, ccolor: "keep", arrows: "curve", line: "keep", head: "keep", ecolor: "keep" })); track(() => view.applyPlan(p, true)); cur = null; after(); fitNow(); });
+    act("Свернуть всё", "lucide-chevrons-down-up", () => act0(() => view.foldEverything(true)).then(fitNow));
+    act("Развернуть всё", "lucide-chevrons-up-down", () => act0(() => view.foldEverything(false)).then(fitNow));
+    const back = act("Вернуть исходный вид", "lucide-history", async () => { const p = await plan(view, Object.assign({}, o, { scope: "all", type: "origin", size: "keep", width: 0, ccolor: "keep", arrows: "curve", line: "keep", head: "keep", ecolor: "keep" })); await act0(() => view.applyPlan(p, true)); fitNow(); });
     syncers.push(() => { back.style.display = originOf(view) ? "" : "none"; });
-    if (!frameList.length) act("Раскладка по типам карточек…", "lucide-tags", (b) => { const mn = new api.Menu(), ids = o.picked.size > 1 ? Array.from(o.picked) : null; const it = (t, ic, fn) => mn.addItem((i) => i.setTitle(t).setIcon(ic).onClick(() => { track(fn); after(); })); it("По типам карточек", "lucide-tags", () => view.layoutTyped({ dir: "lr", levels: view.typesList().map((q) => [q.n]), gap: "normal", order: "links" }, ids)); for (const pr of view.presetsList()) it(pr.name, "lucide-layout-template", () => view.layoutTyped(pr, ids)); it("Свои пресеты…", "lucide-sliders-horizontal", () => view.presetsDialog()); const r = b.getBoundingClientRect(); mn.showAtPosition({ x: r.left, y: r.bottom }); });
+    if (!frameList.length) act("Раскладка по типам карточек…", "lucide-tags", (b) => { const mn = new api.Menu(), ids = o.picked.size > 1 ? Array.from(o.picked) : null; const it = (t, ic, fn) => mn.addItem((i) => i.setTitle(t).setIcon(ic).onClick(() => act0(fn))); it("По типам карточек", "lucide-tags", () => view.layoutTyped({ dir: "lr", levels: view.typesList().map((q) => [q.n]), gap: "normal", order: "links" }, ids)); for (const pr of view.presetsList()) it(pr.name, "lucide-layout-template", () => view.layoutTyped(pr, ids)); it("Свои пресеты…", "lucide-sliders-horizontal", () => view.presetsDialog()); const r = b.getBoundingClientRect(); mn.showAtPosition({ x: r.left, y: r.bottom }); });
 
-    syncers.push(() => { sub.setText(o.tab === "tools" ? "Изменения видно сразу, но останутся они только после «Применить»" : "Доска не изменится, пока не нажмёте «Применить»"); });
 
-    // ================= the picture
+    // ================= the outline of what is chosen, and the footer
     const mk = (tag, at, parent) => { const el = document.createElementNS(NS, tag); for (const k in at) el.setAttribute(k, at[k]); parent.appendChild(el); return el; };
-    function paint(refit) {
-      const live = asIs(), list = live || !cur ? view.layNodes() : cur.after, by = new Map(list.map((n) => [n.id, n])), plan1 = live ? null : cur;
-      const shown = new Set();
-      for (const n of list) {
-        if (view.hidIn(n.id)) continue; shown.add(n.id);
-        let q = els.get(n.id);
-        if (!q) {
-          const g = document.createElementNS(NS, "g"); g.setAttribute("class", n.group ? "pv-g pv-isframe" : "pv-g"); g.dataset.id = n.id; (n.group ? frameLayer : cardLayer).appendChild(g);
-          const box = mk("rect", { rx: n.group ? 8 : 6, class: n.group ? "pv-frame" : "pv-card" }, g), band = mk("rect", { rx: 4, class: n.group ? "pv-band" : "pv-head" }, g), text = mk("text", { x: n.group ? 16 : 12, y: n.group ? 32 : 46, class: n.group ? "pv-ft" : "pv-ct" }, g), star = mk("text", { x: 8, y: -8, class: "pv-star" }, g);
-          q = { g, box, band, text, star }; els.set(n.id, q);
-        }
-        const m = view.yn.get(n.id), set0 = plan1 && plan1.colors.has(n.id) ? plan1.colors.get(n.id) : (m && m.get("color")) || "", col = hex(set0) ? set0 : "#8a7766";
-        q.g.style.transform = "translate(" + n.x + "px," + n.y + "px)"; q.g.style.display = "";
-        q.box.style.width = n.w + "px"; q.box.style.height = n.h + "px"; q.band.style.width = n.w + "px"; q.band.style.height = (n.group ? 52 : 18) + "px";
-        if (!n.group) { q.box.style.stroke = col; q.box.style.fill = "color-mix(in srgb," + col + " 16%,var(--background-primary))"; q.band.style.fill = "color-mix(in srgb," + col + " 45%,var(--background-primary))"; }
-        else q.box.style.stroke = hex(set0) ? set0 : "";
-        const title = m ? titleOf(m) : "", room = Math.floor(n.w / (n.group ? 11 : 10)); const t = title.length > room ? title.slice(0, room) + "…" : title; if (q.text.textContent !== t) q.text.textContent = t;
-        q.star.textContent = o.main === n.id ? "★ главная" : ""; q.g.classList.toggle("is-main", o.main === n.id);
-        const on = (o.tab === "tools" || o.scope === "pick") && o.picked.has(n.id); q.g.classList.toggle("is-picked", on); q.g.classList.toggle("is-rest", o.tab !== "tools" && o.scope === "pick" && !on && !(plan1 && plan1.target.has(n.id)));
+    const choosing = () => o.tab === "tools" || o.scope === "pick";
+    function paint() {
+      markLayer.textContent = "";
+      for (const n of view.layNodes()) {
+        if (view.hidIn(n.id)) continue;
+        if (choosing() && o.picked.has(n.id)) mk("rect", { x: n.x - 4, y: n.y - 4, width: n.w + 8, height: n.h + 8, rx: 10, class: "pv-mark" }, markLayer);
+        if (o.main === n.id && o.tab === "place") mk("text", { x: n.x, y: n.y - 10, class: "pv-star" }, markLayer).textContent = "★ главная";
       }
-      for (const [id, q] of els) if (!shown.has(id)) q.g.style.display = "none";
-      linkLayer.textContent = "";
-      const links = view.layEdges(), bundles = new Map(), L = window.__bsLayout;
-      for (const n of list) { const m = view.yn.get(n.id), opts = m && L.combOpts(m.get("comb")); if (!opts) continue; const to = links.filter((e) => e.a === n.id && by.get(e.b) && !view.hidIn(e.b)).map((e) => Object.assign({ id: e.id }, by.get(e.b), { id: e.id })); for (const [eid, q] of L.comb(n, to, opts.count, opts.elbow)) bundles.set(eid, q); }
-      for (const e of links) {
-        const A = by.get(e.a), B = by.get(e.b), m = view.ye.get(e.id); if (!A || !B || !m || view.hidIn(e.a) || view.hidIn(e.b)) continue;
-        const p = (plan1 && plan1.edges.get(e.id)) || {}, v = plan1 && plan1.routes.get(e.id), bun = bundles.get(e.id), sh = "sh" in p ? p.sh : m.get("sh") || "", ls = "ls" in p ? p.ls : m.get("ls") || "", ec = "ec" in p ? p.ec : m.get("ec") || "", ad = "ad" in p ? p.ad : m.get("ad") || "";
-        let d; if (bun) d = bun.d; else if (v) d = L.pathD(v.points, 12).d; else { const ca = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, cb = { x: B.x + B.w / 2, y: B.y + B.h / 2 }, edge = (n, c, to) => { const dx = to.x - c.x, dy = to.y - c.y, k = Math.min(dx ? n.w / 2 / Math.abs(dx) : 1e9, dy ? n.h / 2 / Math.abs(dy) : 1e9); return { x: c.x + dx * k, y: c.y + dy * k }; }; const rt = (live || (!plan1.pos.size && !("sh" in p))) && view.routeOf(m, A, B); d = rt ? L.pathD(rt, 12).d : view.edgePath(edge(A, ca, cb), edge(B, cb, ca), sh, "", "").d; }
-        const path = mk("path", { d, class: "pv-link" }, linkLayer); if (hex(ec)) path.style.stroke = ec; if (ls) path.style.strokeDasharray = ls === "dash" ? "9 6" : "2 7"; if (ad !== "none") path.setAttribute("marker-end", "url(#osb-arrow)"); if (ad === "both") path.setAttribute("marker-start", "url(#osb-arrow)");
-        if (bun && bun.lead) { const tr = mk("path", { d: bun.trunk, class: "pv-link pv-trunk" }, linkLayer); if (hex(ec)) tr.style.stroke = ec; }
-      }
-      linkLayer.classList.remove("is-in"); void svg.getBoundingClientRect(); linkLayer.classList.add("is-in");
-      if (refit) fit(list.filter((n) => !view.hidIn(n.id)));
-      const changed = plan1 ? plan1.pos.size + plan1.colors.size + plan1.edges.size : 0;
       const made = draftCount();
-      info.setText(o.aiming ? "Щёлкните по карточке, которая будет главной" : o.tab === "tools" ? (made ? "Не применено: изменено элементов — " + made : o.picked.size ? "Выбрано: " + o.picked.size : "Щёлкайте по карточкам, чтобы выбрать") : live ? "Выбрано: " + o.picked.size : !cur || cur.empty ? "Ничего не выбрано" : !changed ? "Доска уже такая" : cur.pushed ? "Соседние блоки подвинуты, чтобы ничего не накрыть" : "Передвинется или изменится в размере: " + cur.pos.size + (cur.colors.size ? " · перекрасится: " + cur.colors.size : ""));
-      yes.disabled = o.tab === "tools" ? !made && !waiting() : !made && (live || !changed);
+      info.setText(o.aiming ? "Щёлкните по главной карточке" : made ? "Не применено: " + made : "");
+      foot.classList.toggle("is-dirty", !!made);
+      yes.disabled = !made; no.disabled = !made;
     }
     function fit(list) {
       if (!list.length) return;
@@ -545,94 +534,101 @@
       const k = Math.max(0.05, Math.min(1.2, (W - 60) / (x2 - x1 || 1), (H - 130) / (y2 - y1 || 1)));
       view.camTo({ x: (x1 + x2) / 2 + side / 2 / k, y: (y1 + y2) / 2 - 10 / k, k });
     }
-    const fitNow = () => setTimeout(() => { if (view._pv === st) fit((asIs() || !cur ? view.layNodes() : cur.after).filter((n) => !view.hidIn(n.id))); }, 30);
-    async function rebuild(refit) {
-      const mine = ++turn; yes.disabled = !draftCount();
-      try { const next = await plan(view, o); if (mine !== turn || view._pv !== st || asIs()) return; cur = next; sync(); paint(refit); }
-      catch (er) { console.error("[board] layout", er); new api.Notice("Не удалось построить раскладку"); close(true); }
-    }
-    // choosing only moves the highlight; anything else rebuilds the picture
+    const fitNow = () => setTimeout(() => { if (view._pv === st) fit(view.layNodes().filter((n) => !view.hidIn(n.id))); }, 30);
+
+    const PLAN_KEYS = LAYER_KEYS.concat(["space", "inside", "from", "main", "root"]);
     function set(patch) {
-      const before = asIs() + "|" + o.scope;
+      const keys = Object.keys(patch);
+      // another set of cards: what was done to the earlier one stays done
+      if (("picked" in patch || "scope" in patch) && layer.size) settle();
       Object.assign(o, patch);
-      if (patch.scope === "pick" && !o.picked.size) o.choosing = true;
-      if (patch.scope === "all") o.choosing = false;
-      if (patch.tab) o.aiming = false;
-      if (Object.keys(patch).some((k) => k in DEFAULTS || ["scope", "root", "main", "from"].includes(k))) touched = true;
-      remember(o); sync();
-      const switched = before !== asIs() + "|" + o.scope;
+      if (keys.includes("tab")) o.aiming = false;
+      remember(o); sync(); paint();
+      if (!keys.some((k) => PLAN_KEYS.includes(k))) return;
       clearTimeout(timer);
-      if (asIs()) { turn++; paint(switched); return; }
-      if ("space" in patch && Object.keys(patch).length === 1) timer = setTimeout(() => rebuild(true), 120); else rebuild(!("picked" in patch) || switched);
+      if (keys.length === 1 && keys[0] === "space") timer = setTimeout(() => recompose(true), 140);
+      else recompose(true);
     }
 
-    // ---- on the picture: a click on a card or on a frame's title; Shift + drag takes an area
+    // ---- on the board: a click on a card or on a frame's title chooses it; Shift + drag takes an area
     const toggleId = (id) => {
       if (o.picked.has(id)) { o.picked.delete(id); const m = view.yn.get(id); if (m && m.get("group")) for (const c of view.membersOf(id)) o.picked.delete(c); }
       else o.picked.add(id);
     };
-    let down = null, band = null;
-    const onDown = (ev) => {
-      if (panel.contains(ev.target) || ev.button !== 0) return;
-      const g = ev.target.closest && ev.target.closest(".pv-g"), q = view.pt(ev);
-      if (o.aiming) { if (g && !(view.yn.get(g.dataset.id) || { get: () => true }).get("group")) { ev.preventDefault(); ev.stopPropagation(); putMain(g.dataset.id); } return; }
-      if (o.scope !== "pick" && o.tab !== "tools") return;
-      if (ev.shiftKey) { ev.preventDefault(); ev.stopPropagation(); down = { area: true, at: view.worldPt(q.sx, q.sy) }; band = mk("rect", { class: "pv-lasso" }, svg); return; }
-      if (g) { ev.preventDefault(); ev.stopPropagation(); down = { id: g.dataset.id, x: ev.clientX, y: ev.clientY }; }
+    const at = (ev) => { const q = view.pt(ev); return view.worldPt(q.sx, q.sy); };
+    const hitOf = (p) => {
+      const list = view.layNodes().filter((n) => !view.hidIn(n.id) && p.x >= n.x && p.x <= n.x + n.w && p.y >= n.y && p.y <= n.y + n.h);
+      return list.filter((n) => !n.group).pop() || list.filter((n) => n.group && p.y <= n.y + 56).pop() || null;
     };
-    const onMove = (ev) => { if (!down || !down.area) return; const q = view.pt(ev), w = view.worldPt(q.sx, q.sy), a = down.at; down.to = w; band.setAttribute("x", Math.min(a.x, w.x)); band.setAttribute("y", Math.min(a.y, w.y)); band.setAttribute("width", Math.abs(w.x - a.x)); band.setAttribute("height", Math.abs(w.y - a.y)); };
+    // the board itself, not a button or a pop-up that lies on top of it
+    const onBoard = (ev) => root.contains(ev.target) && !panel.contains(ev.target) && !(ev.target.closest && ev.target.closest(".osb-lp-ask, .osb-bar, .osb-bottom, .osb-rail, .osb-search, .osb-zoom, button, input, .osb-br, .osb-gfold, .osb-peek, .osb-combpop"));
+    let down = null, band = null;
+    const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+    const onDown = (ev) => {
+      if (ev.button !== 0 || !onBoard(ev)) return;
+      const p = at(ev), n = hitOf(p);
+      if (o.aiming) { if (n && !n.group) { stop(ev); putMain(n.id); } return; }
+      if (ev.shiftKey) { stop(ev); down = { area: true, at: p }; band = mk("rect", { class: "pv-lasso" }, svg); return; }
+      if (n) { stop(ev); down = { id: n.id, x: ev.clientX, y: ev.clientY }; }
+    };
+    const onDbl = (ev) => { if (onBoard(ev) && hitOf(at(ev))) stop(ev); };
+    const onMove = (ev) => { if (!down || !down.area) return; const w = at(ev), a = down.at; down.to = w; band.setAttribute("x", Math.min(a.x, w.x)); band.setAttribute("y", Math.min(a.y, w.y)); band.setAttribute("width", Math.abs(w.x - a.x)); band.setAttribute("height", Math.abs(w.y - a.y)); };
     const onUp = (ev) => {
       const d = down; down = null; if (!d) return;
-      if (d.area) { if (band) { band.remove(); band = null; } if (!d.to) return; const x1 = Math.min(d.at.x, d.to.x), y1 = Math.min(d.at.y, d.to.y), x2 = Math.max(d.at.x, d.to.x), y2 = Math.max(d.at.y, d.to.y); const list = asIs() || !cur ? view.layNodes() : cur.after; for (const n of list) if (!view.hidIn(n.id) && (n.group ? n.x >= x1 && n.y >= y1 && n.x + n.w <= x2 && n.y + n.h <= y2 : n.x < x2 && n.x + n.w > x1 && n.y < y2 && n.y + n.h > y1)) o.picked.add(n.id); }
+      if (d.area) { if (band) { band.remove(); band = null; } if (!d.to) return; const x1 = Math.min(d.at.x, d.to.x), y1 = Math.min(d.at.y, d.to.y), x2 = Math.max(d.at.x, d.to.x), y2 = Math.max(d.at.y, d.to.y); for (const n of view.layNodes()) if (!view.hidIn(n.id) && (n.group ? n.x >= x1 && n.y >= y1 && n.x + n.w <= x2 && n.y + n.h <= y2 : n.x < x2 && n.x + n.w > x1 && n.y < y2 && n.y + n.h > y1)) o.picked.add(n.id); }
       else if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 6) toggleId(d.id); else return;
-      set({ picked: o.picked });
+      // choosing a card turns "the whole board" into "what is chosen"
+      set(o.tab !== "tools" && o.scope !== "pick" ? { scope: "pick", picked: o.picked } : { picked: o.picked });
     };
-    root.addEventListener("pointerdown", onDown, true); window.addEventListener("pointermove", onMove, true); window.addEventListener("pointerup", onUp, true);
+    root.addEventListener("pointerdown", onDown, true); root.addEventListener("dblclick", onDbl, true); window.addEventListener("pointermove", onMove, true); window.addEventListener("pointerup", onUp, true);
+    // cards move under the outline: by the animation, or by somebody else in a shared board
+    let markRaf = 0; const watch = () => { if (!markRaf) markRaf = requestAnimationFrame(() => { markRaf = 0; if (view._pv === st) paint(); }); };
+    const watched = view.yn; watched.observeDeep(watch);
 
     const onKey = (ev) => {
       if (!root.isConnected) { close(false); return; } if (app.workspace.activeLeaf && app.workspace.activeLeaf.view !== view) return; if (document.querySelector(".modal-container, .menu, .bm-pop, .bs-select-pop, .bpal-pop")) return;
-      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); if (asking) asking.remove(), (asking = null); else if (o.aiming) set({ aiming: false }); else leave(); }
-      else if (ev.key === "Enter" && !asking && !(ev.target && /BUTTON|SELECT|INPUT/.test(ev.target.tagName))) { ev.preventDefault(); ev.stopPropagation(); if (o.choosing && o.tab !== "tools") set({ choosing: false }); else if (!yes.disabled) yes.click(); }
+      if (ev.key === "Escape") { stop(ev); if (asking) closeAsk(); else if (o.aiming) set({ aiming: false }); else leave(); }
+      else if (asking) { if (ev.key !== "Tab" && ev.key !== "Enter" && ev.key !== " ") stop(ev); }
+      else if (ev.key === "Delete" || ev.key === "Backspace") { if (!(ev.target && /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName))) stop(ev); }
+      else if (ev.key === "Enter" && !(ev.target && /BUTTON|SELECT|INPUT/.test(ev.target.tagName))) { stop(ev); if (!yes.disabled) apply(); }
     };
     // closes the panel. Whatever was not applied is put back
     function close(restore) {
-      if (view._pv !== st) return; discard(); view._pv = null; clearTimeout(timer); turn++; svg.remove(); panel.remove(); root.classList.remove("is-previewing");
-      window.removeEventListener("keydown", onKey, true); root.removeEventListener("pointerdown", onDown, true); window.removeEventListener("pointermove", onMove, true); window.removeEventListener("pointerup", onUp, true);
+      if (view._pv !== st) return; discard(); view._pv = null; watched.unobserveDeep(watch); closeAsk(); svg.remove(); panel.remove(); root.classList.remove("is-laying");
+      window.removeEventListener("keydown", onKey, true); root.removeEventListener("pointerdown", onDown, true); root.removeEventListener("dblclick", onDbl, true); window.removeEventListener("pointermove", onMove, true); window.removeEventListener("pointerup", onUp, true);
       if (restore) view.camTo(camKeep);
     }
-    // keeps the tools' changes and, if asked, writes the previewed layout on top of them
-    function commit(withPlan) {
-      const ready = withPlan && planChanges() ? cur : null, kept = draftCount(); draft.clear(); close(false);
-      if (ready) view.applyPlan(ready); else if (kept) new api.Notice("Изменения оставлены. Отменить: Ctrl+Z");
+    // keeps everything done so far; the panel stays
+    function apply() {
+      return queue.then(() => {
+        if (view._pv !== st || !draft.size) return;
+        settle(); draft.clear(); view.um && view.um.stopCapturing(); start = takeStart(); cur = null; sync(); paint();
+        new api.Notice("Применено. Отменить: Ctrl+Z");
+      });
     }
     let asking = null;
-    function ask(title, lines, choices) {
-      if (asking) asking.remove();
-      const box = (asking = panel.createDiv({ cls: "osb-lp-ask", attr: { role: "alertdialog" } })), card = box.createDiv({ cls: "osb-lp-askcard" });
-      card.createDiv({ cls: "osb-lp-askh", text: title }); for (const line of lines) card.createDiv({ cls: "osb-lp-askl", text: line });
-      for (const [text, cls, fn] of choices) { const b = card.createEl("button", { text, cls }); b.onclick = () => { box.remove(); asking = null; if (fn) fn(); }; }
-    }
-    // the cross, "Отмена" and Escape: ask first if anything would be lost
+    function closeAsk() { if (asking) { asking.remove(); asking = null; } }
+    // the cross and Escape: ask first if anything would be lost. The question covers the whole board
     function leave() {
-      const made = draftCount(), plan1 = waiting();
-      if (!made && !plan1) { close(true); return; }
-      const lines = [];
-      if (made) lines.push("Изменено инструментами: " + made + ". Это не применено.");
-      if (plan1) lines.push("Раскладка или оформление в предпросмотре тоже не применены.");
-      lines.push("Если выйти без применения, доска вернётся к тому, что было до открытия окна. Выбранное в окне не запоминается: в следующий раз оно снова откроется с «Не двигать» и «Как есть».");
-      ask("Применить изменения?", lines, [["Применить и выйти", "mod-cta", () => commit(plan1)], ["Выйти без изменений", "osb-lp-drop", () => close(true)], ["Остаться", "", null]]);
+      const made = draftCount();
+      if (!made) { close(false); return; }
+      closeAsk();
+      const box = (asking = root.createDiv({ cls: "osb-lp-ask", attr: { role: "alertdialog", "aria-modal": "true" } })), card = box.createDiv({ cls: "osb-lp-askcard" });
+      for (const t of ["pointerdown", "dblclick", "wheel", "contextmenu", "click"]) box.addEventListener(t, (ev) => ev.stopPropagation());
+      api.setIcon(card.createDiv({ cls: "osb-lp-askic" }), "lucide-triangle-alert");
+      card.createDiv({ cls: "osb-lp-askh", text: "Изменения не применены" });
+      card.createDiv({ cls: "osb-lp-askl", text: "Изменено элементов: " + made + ". Без применения они пропадут." });
+      const btns = card.createDiv({ cls: "osb-lp-askbtns" });
+      for (const [text, cls, fn] of [["Применить и выйти", "mod-cta", () => apply().then(() => close(false))], ["Выйти без изменений", "osb-lp-drop", () => close(true)], ["Остаться", "", null]]) { const b = btns.createEl("button", { text, cls }); b.onclick = () => { closeAsk(); if (fn) fn(); }; }
+      btns.firstElementChild.focus();
     }
-    const st = view._pv = { close, set, opts: o, discard, leave, get plan() { return cur; }, get pending() { return draftCount() + (waiting() ? 1 : 0); }, apply: () => { if (planChanges()) commit(true); else if (draftCount()) commit(false); } };
-    no.onclick = () => leave(); xb.onclick = () => leave();
-    yes.onclick = () => {
-      if (o.tab !== "tools") { commit(true); return; }
-      if (!waiting()) { commit(false); return; }
-      ask("Что применить?", ["Есть изменения инструментами и ещё раскладка в предпросмотре."], [["И инструменты, и раскладку", "mod-cta", () => { touched = true; commit(true); }], ["Только инструменты", "", () => commit(false)], ["Остаться", "", null]]);
-    };
+    const st = view._pv = { close, set, opts: o, discard, leave, apply, get plan() { return cur; }, get pending() { return draftCount(); }, idle: () => queue };
+    xb.onclick = () => leave(); yes.onclick = () => apply();
+    no.onclick = () => { queue = queue.then(() => { settle(); discard(); start = takeStart(); after(); fitNow(); }); };
     window.addEventListener("keydown", onKey, true); view.register(() => close(false));
     setTimeout(() => { if (view._pv === st) countShort().catch(() => {}); }, 400);
-    sync();
-    if (o.tab !== "tools" && o.scope === "pick" && o.picked.size < 2) { o.choosing = true; sync(); paint(true); } else if (asIs()) paint(true); else rebuild(true);
+    sync(); paint();
+    if (settingsOn()) recompose(true); else fitNow();
     return st;
   }
 
