@@ -2026,6 +2026,69 @@
     await app.vault.adapter.write(p, JSON.stringify({ v: 2, ydoc: b64(Y.encodeStateAsUpdate(d)) })); await openBoard(p);
   }
 
+  // ---------- cards that come from outside (extensions) ----------
+  const boardLeaf = (path) => app.workspace.getLeavesOfType(VIEW).find((l) => { const st = l.getViewState().state; return (l.view && l.view.path === path) || (st && (st.path || st.file) === path); });
+  const selectedCard = (path) => { const l = boardLeaf(path), v = l && l.view; return v && v.yn && v.sel && v.sel.size === 1 ? v.sel.values().next().value : null; };
+  // `cards`: [{text, color, w}] - the first one is the subject of the rest.
+  // The block goes to empty room right of everything on the board, and one undo takes all of it back.
+  let appending = Promise.resolve();
+  function appendCards(path, cards, opts = {}) { const run = appending.then(() => placeCards(path, cards, opts)); appending = run.catch(() => {}); return run; }
+  async function placeCards(path, cards, opts) {
+    if (!Array.isArray(cards) || !cards.length || cards.length > 200) throw new Error("нет карточек для добавления");
+    // `back`: the tab the user is looking at, to return to after a quiet save
+    const before = opts.back || app.workspace.activeLeaf, attachTo = opts.attach ? selectedCard(path) : null;
+    let leaf = boardLeaf(path); const opened = !leaf;
+    if (!leaf) { leaf = app.workspace.getLeaf("tab"); await leaf.setViewState({ type: VIEW, active: true, state: { path } }); }
+    else if (opts.reveal !== false) { app.workspace.setActiveLeaf(leaf, { focus: false }); app.workspace.revealLeaf(leaf); }
+    else if (leaf.isDeferred && leaf.loadIfDeferred) await leaf.loadIfDeferred();
+    for (let i = 0; i < 100 && !(leaf.view && leaf.view.yn && leaf.view.doc && !leaf.view._opening); i++) await new Promise((r) => setTimeout(r, 100));
+    const v = leaf.view;
+    if (!v || !v.yn) throw new Error("доска не открылась");
+    if (v.ro) throw new Error("доска открыта только для чтения или заблокирована");
+    const Y = window.__bsY.Y, box = v.bounds(Array.from(v.yn.keys())), x = box ? Math.round(box.x + box.w + 160) : 0, y = box ? Math.round(box.y) : 0;
+    const tall = (text, w) => Math.min(900, 48 + String(text).split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / Math.max(10, (w - 30) / 7.5))), 0) * 21);
+    const ids = cards.map(() => uid()), wait = v.um ? v.um.captureTimeout : 0;
+    if (v.um) { v.um.stopCapturing(); v.um.captureTimeout = 1e9; }
+    try {
+      v.doc.transact(() => {
+        cards.forEach((c, i) => {
+          const m = new Y.Map(), t = new Y.Text(), w = Math.max(160, Math.min(900, c.w || 320)), text = String(c.text || "").slice(0, 100000);
+          m.set("x", x); m.set("y", y); m.set("w", w); m.set("h", tall(text, w)); m.set("color", c.color || ""); m.set("by", me.name); v.stampM(m); t.insert(0, text); m.set("text", t); v.yn.set(ids[i], m);
+        });
+      });
+      // The first card is the subject and stands on top; the rest hang under it in columns. Its links go only to the top
+      // card of each column, the others are chained downwards, so no line ever runs across a card
+      const columns = [];
+      const stack = () => v.doc.transact(() => {
+        if (cards.length < 2) return;
+        const rest = ids.slice(1), many = Math.min(4, Math.max(1, Math.round(Math.sqrt(rest.length)))), widest = Math.max(...rest.map((id) => v.yn.get(id).get("w"))), root = v.yn.get(ids[0]);
+        const top = y + root.get("h") + 120, bottom = Array(many).fill(top), keep = columns.length > 0;
+        if (!keep) for (let i = 0; i < many; i++) columns.push([]);
+        rest.forEach((id, i) => {
+          const m = v.yn.get(id), col = keep ? columns.findIndex((list) => list.includes(id)) : bottom.indexOf(Math.min(...bottom));
+          if (!keep) columns[col].push(id);
+          m.set("x", x + col * (widest + 56)); m.set("y", Math.round(bottom[col])); bottom[col] += m.get("h") + 48;
+        });
+        root.set("x", Math.round(x + (many * widest + (many - 1) * 56 - root.get("w")) / 2));
+      });
+      stack();
+      await new Promise((r) => setTimeout(r, 450));
+      try { await v.showAllText(ids); stack(); } catch (e) { console.error("[board] text", e); }
+      for (const list of columns) list.forEach((id, i) => v.addEdge(i ? list[i - 1] : ids[0], id, "b", "t"));
+      if (attachTo && v.yn.get(attachTo)) v.addEdge(attachTo, ids[0]);
+    } finally {
+      if (v.um) { v.um.captureTimeout = wait; v.um.stopCapturing(); }
+    }
+    v.feed("add", null, "добавлено карточек: " + ids.length);
+    await v.save();
+    if (opts.reveal === false) {
+      // saved quietly: the user stays where they were, and a tab opened only for this goes away
+      if (opened) leaf.detach();
+      if (before && before !== leaf) { app.workspace.setActiveLeaf(before, { focus: true }); app.workspace.revealLeaf(before); }
+    } else { app.workspace.setActiveLeaf(leaf, { focus: true }); v.select(new Set(ids)); setTimeout(() => { if (v.yn) v.revealCard(ids[0]); }, 60); }
+    return ids.length;
+  }
+
   let t = 0;
   const up = () => {
     if (t === -1) return;
@@ -2038,7 +2101,7 @@
     app.commands.addCommand({ id: "basalt:board-join", name: "Подключиться к доске по коду", icon: "lucide-users", callback: joinBoard });
     app.commands.addCommand({ id: "basalt:board-from-canvas", name: "Преобразовать холст в доску", icon: "lucide-layout-dashboard", checkCallback: (chk) => { const f = app.workspace.getActiveFile(); if (!f || f.extension !== "canvas") return false; if (!chk) convertCanvas(f); return true; } });
     app.workspace.on("file-menu", (menu, f) => { if (f && f.extension === "canvas") menu.addItem((i) => i.setTitle("Преобразовать в доску").setIcon("lucide-layout-dashboard").onClick(() => convertCanvas(f))); });
-    window.__bsBoard = { convert: convertCanvas, open: openBoard, create: newBoard, join: joinBoard };
+    window.__bsBoard = { convert: convertCanvas, open: openBoard, create: newBoard, join: joinBoard, append: appendCards, selected: (path) => !!selectedCard(path) };
   };
   // the app calls this just before it restores the tabs; the timer stays for whatever is not ready by then
   (window.__bsViews = window.__bsViews || []).push(up);

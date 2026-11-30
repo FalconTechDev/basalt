@@ -2355,5 +2355,8 @@
 "owner/repo, ссылка на GitHub или поиск по сообществу": "owner/repo, a GitHub link or a community search",
 "Пока ничего не установлено. Выберите ZIP-файл, перетащите его сюда или вставьте owner/repo.": "Nothing installed yet. Pick a ZIP file, drop it here or paste owner/repo.",
 "Установка расширения": "Installing an extension",
-"Удаление расширения": "Removing an extension"
+"Удаление расширения": "Removing an extension",
+"Загружаю список расширений сообщества…": "Loading the community extension list…",
+"Открываю ваши источники…": "Opening your sources…",
+"Ещё грузится: ответ от GitHub бывает долгим.": "Still loading: GitHub can take a while."
 }

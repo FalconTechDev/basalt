@@ -22,6 +22,13 @@
     .bsc-tag { display: inline-block; padding: 0 6px; margin-left: 6px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; background: color-mix(in srgb, var(--interactive-accent) 20%, transparent); color: var(--interactive-accent); }
     .bsc-msg { color: var(--text-muted); padding: 14px 4px; } .bsc-err { color: var(--text-error); padding: 6px 4px; white-space: pre-wrap; }
     .bsc-src { display: flex; gap: 8px; align-items: center; padding: 6px 10px; margin: 4px 0; background: var(--background-secondary); border-radius: var(--bs-r, 5px); } .bsc-src span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bsc-load { display: flex; align-items: center; gap: 10px; padding: 14px 4px; color: var(--text-normal); }
+    .bsc-spin { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--background-modifier-border-hover); border-top-color: var(--interactive-accent); animation: bsc-spin .8s linear infinite; }
+    .bsc-load small { color: var(--text-muted); }
+    .bsc-ghost { height: 58px; margin: 6px 0; border-radius: var(--bs-r, 5px); background: linear-gradient(90deg, var(--background-secondary) 25%, var(--background-modifier-hover) 45%, var(--background-secondary) 65%); background-size: 300% 100%; animation: bsc-sweep 1.3s linear infinite; border: 1px solid var(--background-modifier-border); }
+    @keyframes bsc-spin { to { transform: rotate(360deg); } }
+    @keyframes bsc-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+    @media (prefers-reduced-motion: reduce) { .bsc-ghost { animation: none; } .bsc-spin { animation-duration: 2.4s; } }
   `;
   document.head.appendChild(css);
 
@@ -165,9 +172,24 @@
     picker.addEventListener("change", () => { const f = picker.files[0]; picker.value = ""; if (f) doZip(f); });
     wrap.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
     wrap.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) doZip(f); });
+    // a spinner, what is being waited for and the outlines of the rows to come: nobody should take a wait for an empty page
+    const loading = (text) => {
+      body.textContent = "";
+      const line = body.appendChild(Object.assign(document.createElement("div"), { className: "bsc-load" }));
+      line.setAttribute("role", "status");
+      line.appendChild(Object.assign(document.createElement("div"), { className: "bsc-spin" }));
+      const words = line.appendChild(document.createElement("div")), note = document.createElement("small");
+      words.appendChild(Object.assign(document.createElement("div"), { textContent: text })); words.appendChild(note);
+      for (let i = 0; i < 6; i++) body.appendChild(Object.assign(document.createElement("div"), { className: "bsc-ghost" }));
+      setTimeout(() => { if (note.isConnected) note.textContent = "Ещё грузится: ответ от GitHub бывает долгим."; }, 4000);
+    };
+    // only the newest request may draw: a slow tab must not paint over the one chosen after it
+    let wanted = 0;
     async function render() {
+      const mine = ++wanted;
       tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("mod-cta", b.dataset.k === tab));
-      body.textContent = "…";
+      if (tab === "community" && !communityCache) loading("Загружаю список расширений сообщества…");
+      else if (tab === "catalog" && cat.sources.length) loading("Открываю ваши источники…");
       const frag = document.createDocumentFragment();
       if (tab === "installed") {
         const list = await installed();
@@ -212,6 +234,7 @@
         });
         frag.appendChild(add);
       }
+      if (mine !== wanted) return;
       body.textContent = ""; body.appendChild(frag);
     }
     q(".bsc-add button.mod-cta").addEventListener("click", () => { const r = parseRepo(input.value); if (!r) return notice("Нужно owner/repo или ссылка на GitHub"); input.value = ""; doInstall(r); });
