@@ -1,6 +1,7 @@
 // Share one board as a web page: a small read-only server on this computer plus an SSH tunnel through localhost.run,
 // so a link opens on a phone from anywhere while Basalt is running. Several boards can be shared at once: one server and
-// one tunnel, each board under its own secret path. Nothing but the shared boards is served.
+// one tunnel, each board under its own secret path. Nothing is served but the shared boards and the files the owner
+// has added to a link, one by one.
 (() => {
   "use strict";
   let host = null; // the server and the tunnel: { server, port, child, base, local }
@@ -44,7 +45,50 @@
     if (!b) return "{}";
     const v = viewOf(b.path);
     if (v) { making = b; try { b.snapshot = JSON.stringify(dataOf(v)); } catch (e) { console.error("[board-web] snapshot", e); } making = null; }
-    return b.snapshot || "{}";
+    const body = b.snapshot || "{}";
+    if (!b.files.size) return body;
+    const list = JSON.stringify(Array.from(b.files.values(), (f) => ({ id: f.id, name: f.name, size: f.size })));
+    return body === "{}" ? body : body.slice(0, -1) + ',"files":' + list + "}";
+  }
+
+  // ---------------------------------------------------------------- files handed out with a link
+  const sizeText = (n) => (n < 1024 ? n + " Б" : n < 1048576 ? (n / 1024).toFixed(0) + " КБ" : n < 1073741824 ? (n / 1048576).toFixed(1) + " МБ" : (n / 1073741824).toFixed(2) + " ГБ");
+  // only plain files, each added on purpose; a folder is never handed out
+  function addFiles(path, list) {
+    const b = boards.get(path); if (!b) return 0; const fs = require("fs"), p = require("path"); let added = 0, skipped = 0;
+    for (const given of list || []) {
+      try {
+        const real = fs.realpathSync(String(given)), st = fs.statSync(real); if (!st.isFile()) { skipped++; continue; }
+        if (Array.from(b.files.values()).some((f) => f.path === real)) continue;
+        if (b.files.size >= 100) { skipped++; continue; }
+        const id = require("crypto").randomBytes(12).toString("base64url"); b.files.set(id, { id, path: real, name: p.basename(String(given)), size: st.size, downloads: 0 }); added++;
+      } catch (e) { skipped++; }
+    }
+    if (skipped) notice("Не добавлено: " + skipped + ". Раздавать можно только файлы, не больше 100 на ссылку", 6000);
+    return added;
+  }
+  function dropStreams(b, id) { for (const q of Array.from(b.streams)) if (!id || q.id === id) { b.streams.delete(q); try { q.res.destroy(); } catch (e) { /* gone */ } } }
+  function removeFile(path, id) { const b = boards.get(path); if (!b) return; b.files.delete(id); dropStreams(b, id); }
+  // always as a download: nothing a guest gets here is ever opened as a page of the link
+  function sendFile(req, res, b, f) {
+    const fs = require("fs"); let st; try { st = fs.statSync(f.path); if (!st.isFile()) throw 0; } catch (e) { res.writeHead(404, { "Content-Type": "text/plain" }); res.end("not found"); return; }
+    f.size = st.size;
+    const plain = f.name.replace(/[^\x20-\x7e]|["\\]/g, "_"), full = encodeURIComponent(f.name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+    const h = { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="' + plain + '"; filename*=UTF-8\'\'' + full, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "Content-Security-Policy": "default-src 'none'; sandbox", "Accept-Ranges": "bytes" };
+    // a broken download can be continued
+    let from = 0, to = st.size - 1, code = 200; const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ""));
+    if (m && (m[1] || m[2])) {
+      if (m[1]) { from = Number(m[1]); if (m[2]) to = Math.min(to, Number(m[2])); } else from = Math.max(0, st.size - Number(m[2]));
+      if (from > to || from >= st.size) { res.writeHead(416, { "Content-Range": "bytes */" + st.size }); res.end(); return; }
+      code = 206; h["Content-Range"] = "bytes " + from + "-" + to + "/" + st.size;
+    }
+    h["Content-Length"] = st.size ? to - from + 1 : 0; res.writeHead(code, h);
+    if (!st.size) { f.downloads++; res.end(); return; }
+    const stream = fs.createReadStream(f.path, { start: from, end: to }), q = { id: f.id, res }; b.streams.add(q);
+    stream.on("error", () => res.destroy());
+    res.on("finish", () => { if (to === st.size - 1) f.downloads++; });
+    res.on("close", () => { b.streams.delete(q); stream.destroy(); });
+    stream.pipe(res);
   }
 
   // ---------------------------------------------------------------- the page (self-contained, no outside requests)
@@ -77,7 +121,10 @@ svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:2px;padding:5px;background:rgba(23,19,15,.94);border:1px solid #3a2f26;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.45);max-width:calc(100% - 20px)}
 #bar button{background:none;border:0;border-radius:5px;color:#ece4db;font:inherit;min-width:40px;height:38px;padding:0 12px}#bar button:active{background:#2a221b}
 #name{max-width:40vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 12px;font-weight:600;border-right:1px solid #3a2f26;margin-right:4px}#state{color:#e0a070;padding:0 10px;font-size:13px}
-</style></head><body><div id="stage"><div id="world"></div></div><div id="bar"><div id="name">…</div><button id="fit">Всё</button><div id="state" hidden></div></div><script>
+#bar #files{color:#17130f;background:#c88c5b;font-weight:600;margin-right:4px}#files[hidden],#flist[hidden]{display:none}
+#flist{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom));width:min(420px,calc(100% - 20px));max-height:min(60vh,480px);overflow:auto;padding:6px;background:#1c1713;border:1px solid #3a2f26;border-radius:10px;box-shadow:0 10px 36px rgba(0,0,0,.55);z-index:20}
+#flist a{display:flex;align-items:center;gap:12px;padding:11px 10px;border-radius:7px;color:#ece4db;text-decoration:none}#flist a:hover,#flist a:active{background:#2a221b}#flist a span{flex:1;min-width:0;overflow-wrap:anywhere}#flist a em{flex:none;font-style:normal;font-size:12px;color:#a79a8d}#flist a b{flex:none;color:#c88c5b;font-size:18px}
+</style></head><body><div id="stage"><div id="world"></div></div><div id="flist" hidden></div><div id="bar"><div id="name">…</div><button id="files" hidden></button><button id="fit">Всё</button><div id="state" hidden></div></div><script>
 (()=>{const FIRST=/*FIRST*/null;const stage=document.getElementById("stage"),world=document.getElementById("world"),state=document.getElementById("state");let cam={x:0,y:0,k:1},box=null,last="",touched=false;
 const esc=(s)=>String(s).replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const inline=(s)=>esc(s).replace(/\\*\\*(.+?)\\*\\*/g,"<b>$1</b>").replace(/\`([^\`]+)\`/g,"<code>$1</code>").replace(/~~(.+?)~~/g,"<s>$1</s>").replace(/\\[\\[([^\\]|]*\\|)?([^\\]]*)\\]\\]/g,"$2");
@@ -162,7 +209,10 @@ addEventListener("resize",()=>{if(!touched)start()});
 let timer=0,running=false,me="";
 try{me=localStorage.getItem("bs-viewer")||""}catch(e){}
 if(!/^[a-z0-9]{12,32}$/.test(me)){me=(Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)+"000000000000").slice(0,16);try{localStorage.setItem("bs-viewer",me)}catch(e){}}
-function show(t){if(t===last)return;const first=!last;draw(JSON.parse(t));last=t;if(first)start();else apply()}
+const fbtn=document.getElementById("files"),flist=document.getElementById("flist");fbtn.onclick=()=>{flist.hidden=!flist.hidden};stage.addEventListener("pointerdown",()=>{flist.hidden=true});
+const size=(n)=>n<1024?n+" Б":n<1048576?Math.round(n/1024)+" КБ":n<1073741824?(n/1048576).toFixed(1)+" МБ":(n/1073741824).toFixed(2)+" ГБ";let known="";
+function files(list){const sig=JSON.stringify(list);if(sig===known)return;const first=!known;known=sig;fbtn.hidden=!list.length;fbtn.textContent="Файлы · "+list.length;flist.textContent="";for(const f of list){const a=document.createElement("a");a.href="file/"+f.id;a.setAttribute("download",f.name);const n=document.createElement("span");n.textContent=f.name;const s=document.createElement("em");s.textContent=size(f.size);const d=document.createElement("b");d.textContent="↓";a.append(n,s,d);flist.appendChild(a)}if(!list.length)flist.hidden=true;else if(first)flist.hidden=false}
+function show(t){if(t===last)return;const first=!last,d=JSON.parse(t);draw(d);files(d.files||[]);last=t;if(first)start();else apply()}
 // every request has a time limit: one that hangs on a mobile network must not stop the updates for good
 async function load(){if(running)return;running=true;clearTimeout(timer);const stop=new AbortController(),limit=setTimeout(()=>stop.abort(),12000);
 try{const r=await fetch("data?v="+me+(document.hidden?"&away=1":"")+"&t="+Date.now(),{cache:"no-store",signal:stop.signal});if(!r.ok)throw 0;const t=await r.text();show(t);state.hidden=true}catch(e){state.hidden=false;state.textContent="нет связи"}
@@ -205,7 +255,7 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
 
   // ---------------------------------------------------------------- the marks: on the board, in the file list and in the status bar
   const markStyle = document.createElement("style");
-  markStyle.textContent = ".bs-web-pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;margin-right:6px;border-radius:12px;border:1px solid rgba(62,207,122,.55);background:rgba(62,207,122,.12);color:var(--text-normal);font-size:12px;white-space:nowrap;cursor:var(--cursor-link,pointer)}.bs-web-pill i{width:7px;height:7px;border-radius:50%;background:#3ecf7a;box-shadow:0 0 0 3px rgba(62,207,122,.22)}.bsf-r.bs-web-shared::after{content:'';flex:none;margin-left:auto;margin-right:4px;width:7px;height:7px;border-radius:50%;background:#3ecf7a;box-shadow:0 0 0 3px rgba(62,207,122,.22)}";
+  markStyle.textContent = ".bs-web-files{margin:14px 0 4px}.bs-web-files-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;font-weight:600}.bs-web-files-drop{padding:16px;text-align:center;color:var(--text-muted);border:1.5px dashed var(--background-modifier-border-hover);border-radius:8px;cursor:var(--cursor-link,pointer)}.bs-web-files-list{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto}.bs-web-file{display:flex;align-items:center;gap:10px;padding:5px 6px 5px 10px;border-radius:6px;background:color-mix(in srgb,var(--text-normal) 6%,transparent)}.bs-web-file-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bs-web-file-m{flex:none;font-size:var(--font-ui-smaller);color:var(--text-muted)}.modal.is-dropping{outline:2px dashed var(--interactive-accent);outline-offset:-8px}.bs-web-pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;margin-right:6px;border-radius:12px;border:1px solid rgba(62,207,122,.55);background:rgba(62,207,122,.12);color:var(--text-normal);font-size:12px;white-space:nowrap;cursor:var(--cursor-link,pointer)}.bs-web-pill i{width:7px;height:7px;border-radius:50%;background:#3ecf7a;box-shadow:0 0 0 3px rgba(62,207,122,.22)}.bsf-r.bs-web-shared::after{content:'';flex:none;margin-left:auto;margin-right:4px;width:7px;height:7px;border-radius:50%;background:#3ecf7a;box-shadow:0 0 0 3px rgba(62,207,122,.22)}";
   const pillText = (d) => "по ссылке · " + (d.online ? "смотрят " + d.online : "никто не смотрит");
   function paintMarks() {
     document.querySelectorAll(".bsf-r.bs-web-shared").forEach((r) => { if (!boards.has(r.dataset.path)) r.classList.remove("bs-web-shared"); });
@@ -230,6 +280,8 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
       const send = (type, text) => { const h = head(type); let body = Buffer.from(text, "utf8"); if (/\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) { body = require("zlib").gzipSync(body); h["Content-Encoding"] = "gzip"; h.Vary = "Accept-Encoding"; } h["Content-Length"] = body.length; res.writeHead(200, h); res.end(body); };
       if (b && rest === "") { b.stats.opens++; send("text/html; charset=utf-8", PAGE.replace("/*FIRST*/null", () => snapshot(b).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"))); return; }
       if (b && rest === "data") { seen(req, b); send("application/json; charset=utf-8", snapshot(b)); return; }
+      const file = b && rest.startsWith("file/") && b.files.get(rest.slice(5));
+      if (file) { sendFile(req, res, b, file); return; }
       const pic = b && rest.startsWith("img/") && b.assets.get(rest.slice(4));
       if (pic) { const h = head(pic.type); h["Cache-Control"] = "private, max-age=86400, immutable"; h["Content-Length"] = pic.body.length; res.writeHead(200, h); res.end(pic.body); return; }
       res.writeHead(404, head("text/plain")); res.end("not found");
@@ -276,6 +328,7 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
   function keepAwake(on) { try { const e = window.require("electron"), remote = e.remote || window.electron.remote; remote.getCurrentWebContents().setBackgroundThrottling(!on); } catch (er) { /* no remote: the window just answers slower when hidden */ } }
   // stop(path) closes the link of one board; stop() closes them all. The tunnel goes when the last link does.
   function stop(path) {
+    for (const b of boards.values()) if (typeof path !== "string" || b.path === path) dropStreams(b);
     if (typeof path === "string") boards.delete(path); else boards.clear();
     setTimeout(paintMarks, 0);
     if (boards.size) return;
@@ -296,13 +349,28 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
     const chosen = (path && boards.get(path)) || latest(); if (!chosen) return;
     const M = new window.__bsApi.Modal(app); M.titleEl.setText(boards.size > 1 ? "Доски по ссылке" : "Доска доступна по ссылке"); const c = M.contentEl;
     let at = chosen.path;
-    const body = c.createDiv(); let box = null, inp = null;
+    const body = c.createDiv(); let box = null, inp = null, filesBox = null, filesSig = "";
+    const pick = () => { const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.onchange = () => { if (addFiles(at, Array.from(i.files, pathOf))) renderFiles(); }; i.click(); };
+    function renderFiles() {
+      const b = boards.get(at); if (!b || !filesBox) return; const list = Array.from(b.files.values()), sig = JSON.stringify(list.map((f) => [f.id, f.size, f.downloads]));
+      if (sig === filesSig) return; filesSig = sig; filesBox.textContent = "";
+      const head = filesBox.createDiv({ cls: "bs-web-files-head" }); head.createSpan({ text: "Файлы по этой ссылке" + (list.length ? " · " + list.length : "") }); head.createEl("button", { text: "Добавить файлы…" }).onclick = pick;
+      if (!list.length) { filesBox.createDiv({ cls: "bs-web-files-drop", text: "Перетащите файлы сюда" }).onclick = pick; return; }
+      const rows = filesBox.createDiv({ cls: "bs-web-files-list" });
+      for (const f of list) {
+        const r = rows.createDiv({ cls: "bs-web-file" }); r.createSpan({ cls: "bs-web-file-n", text: f.name, attr: { title: f.path } }); r.createSpan({ cls: "bs-web-file-m", text: sizeText(f.size) + (f.downloads ? " · скачали: " + f.downloads : "") });
+        r.createEl("button", { text: "Убрать" }).onclick = () => { removeFile(at, f.id); renderFiles(); };
+      }
+    }
+    for (const t of ["dragenter", "dragover"]) M.modalEl.addEventListener(t, (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); e.stopPropagation(); M.modalEl.classList.add("is-dropping"); } });
+    M.modalEl.addEventListener("dragleave", (e) => { if (!M.modalEl.contains(e.relatedTarget)) M.modalEl.classList.remove("is-dropping"); });
+    M.modalEl.addEventListener("drop", (e) => { M.modalEl.classList.remove("is-dropping"); const got = e.dataTransfer && Array.from(e.dataTransfer.files); if (!got || !got.length) return; e.preventDefault(); e.stopPropagation(); if (addFiles(at, got.map(pathOf))) renderFiles(); });
     const draw = () => {
       body.empty(); const b = boards.get(at) || latest(); if (!b) { M.close(); return; } at = b.path;
       if (boards.size > 1) { const row = body.createDiv(); row.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"; for (const other of boards.values()) { const t = row.createEl("button", { text: nameOf(other.path), cls: other.path === at ? "mod-cta" : "" }); t.onclick = () => { at = other.path; draw(); }; } }
-      body.createEl("p", { text: "Отправьте эту ссылку: она открывается на телефоне и на компьютере, смотреть можно без установки. Изменения появляются у зрителя через несколько секунд, пока доска открыта во вкладке." });
       inp = body.createEl("input", { attr: { readonly: "readonly", style: "width:100%" } }); inp.value = linkOf(b); inp.onfocus = () => inp.select();
-      body.createEl("p", { text: "Увидеть доску сможет любой, у кого есть ссылка; редактировать нельзя. Ссылка работает, пока открыт Базальт и пока вы её не остановили.", attr: { style: "opacity:.7;font-size:var(--font-ui-smaller)" } });
+      body.createEl("p", { text: "Открыть может любой, у кого есть ссылка. Работает, пока открыт Basalt.", attr: { style: "opacity:.7;font-size:var(--font-ui-smaller);margin:6px 0 0" } });
+      filesBox = body.createDiv({ cls: "bs-web-files" }); filesSig = ""; renderFiles();
       box = body.createDiv(); renderStats(box, at);
       const row = body.createDiv({ cls: "modal-button-container" });
       if (boards.size > 1) row.createEl("button", { text: "Остановить все" }).onclick = () => { stop(); M.close(); notice("Ссылки больше не работают"); };
@@ -310,9 +378,11 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
       row.createEl("button", { text: "Скопировать", cls: "mod-cta" }).onclick = () => { copyText(linkOf(b)); notice("Ссылка скопирована"); };
     };
     draw();
-    const tick = window.setInterval(() => { if (!c.isConnected || !boards.size) { window.clearInterval(tick); return; } if (!boards.has(at)) { draw(); return; } if (inp && inp.value !== linkOf(boards.get(at))) inp.value = linkOf(boards.get(at)); renderStats(box, at); }, 2000);
+    const tick = window.setInterval(() => { if (!c.isConnected || !boards.size) { window.clearInterval(tick); return; } if (!boards.has(at)) { draw(); return; } if (inp && inp.value !== linkOf(boards.get(at))) inp.value = linkOf(boards.get(at)); renderFiles(); renderStats(box, at); }, 2000);
     M.open();
   }
+  // where a chosen or dropped file lies on this computer
+  const pathOf = (file) => { try { const w = require("electron").webUtils; if (w && w.getPathForFile) return w.getPathForFile(file); } catch (e) { /* an older shell */ } return file.path || ""; };
   let busy = false;
   async function share(path, opts = {}) {
     if (busy) return null;
@@ -335,7 +405,7 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
         }
         showStatus();
       }
-      const b = { path, token: require("crypto").randomBytes(18).toString("base64url"), snapshot: "", assets: new Map(), stats: { since: Date.now(), opens: 0, peak: 0, viewers: new Map() } };
+      const b = { path, token: require("crypto").randomBytes(18).toString("base64url"), snapshot: "", assets: new Map(), files: new Map(), streams: new Set(), stats: { since: Date.now(), opens: 0, peak: 0, viewers: new Map() } };
       boards.set(path, b); snapshot(b);
       copyText(linkOf(b)); notice("Ссылка скопирована"); setTimeout(paintMarks, 0); if (!opts.quiet) openDialog(path);
       return linkOf(b);
@@ -343,7 +413,7 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
     finally { busy = false; }
   }
 
-  window.__bsBoardWeb = { share, stop, open: openDialog, list: () => Array.from(boards.values(), (b) => ({ path: b.path, name: nameOf(b.path), url: linkOf(b), stats: statsNow(b.path) })), urlOf: (path) => linkOf(boards.get(path)), get url() { return linkOf(latest()); }, get path() { const b = latest(); return b ? b.path : ""; }, get busy() { return busy; }, stats: statsNow, renderStats };
+  window.__bsBoardWeb = { addFiles, removeFile, files: (path) => { const b = boards.get(path); return b ? Array.from(b.files.values()) : []; }, share, stop, open: openDialog, list: () => Array.from(boards.values(), (b) => ({ path: b.path, name: nameOf(b.path), url: linkOf(b), stats: statsNow(b.path) })), urlOf: (path) => linkOf(boards.get(path)), get url() { return linkOf(latest()); }, get path() { const b = latest(); return b ? b.path : ""; }, get busy() { return busy; }, stats: statsNow, renderStats };
   window.__bsBoardWebStop = stop;
   window.addEventListener("beforeunload", () => stop());
   process.on("exit", () => stop());
@@ -355,6 +425,10 @@ if(FIRST)show(JSON.stringify(FIRST));timer=setTimeout(load,FIRST?2000:0)})();
     app.commands.addCommand({ id: "basalt:board-web", name: "Доска: поделиться ссылкой (открыть на телефоне)", checkCallback: (chk) => { const v = active(); if (!v) return false; if (!chk) share(v.path); return true; } });
     app.commands.addCommand({ id: "basalt:board-web-stop", name: "Доска: остановить все ссылки", checkCallback: (chk) => { if (!boards.size) return false; if (!chk) { stop(); notice("Все ссылки на доски остановлены"); } return true; } });
     app.workspace.on("file-menu", (menu, file) => { if (file && file.extension === "board") menu.addItem((i) => i.setSection("action").setTitle("Поделиться ссылкой").setIcon("lucide-share-2").onClick(() => share(file.path))); });
+    app.workspace.on("file-menu", (menu, file) => {
+      if (!boards.size || !file || !file.extension || file.extension === "board" || !app.vault.adapter.getFullPath) return;
+      menu.addItem((i) => i.setSection("action").setTitle("Раздать по ссылке").setIcon("lucide-file-up").onClick(() => { const b = latest(); if (b && addFiles(b.path, [app.vault.adapter.getFullPath(file.path)])) openDialog(b.path); }));
+    });
     // a button in the header of every open board
     const buttons = () => { for (const l of app.workspace.getLeavesOfType("basalt-board")) { const v = l.view; if (v && v.addAction && !v.__bsWebButton) { v.__bsWebButton = true; v.addAction("lucide-share-2", "Поделиться ссылкой (открыть на телефоне)", () => share(v.path)); } } };
     app.workspace.on("layout-change", buttons); buttons();
