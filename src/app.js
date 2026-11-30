@@ -51990,11 +51990,15 @@ async function appInitializeWithAdapter(adapter) {
     } catch (e) {}
   }
 
-  app.plugins.init && app.plugins.init();
-  app.plugins.enable && app.plugins.enable();
   app.metadataCache.preloadAll && app.metadataCache.preloadAll();
   await vault.load();
   app.metadataCache.initialize && app.metadataCache.initialize();
+  // installed extensions load before the layout, so that their tabs can be restored; one that never finishes loading
+  // must not hold the start back for good
+  await Promise.race([
+    Promise.resolve(app.plugins.initialize()).catch((e) => console.error("[basalt] extensions", e)),
+    new Promise((done) => setTimeout(done, 8000)),
+  ]);
   // Basalt's own tabs (the board, the files list and others) are registered by scripts of their own. A tab restored
   // before its kind is known turns into an empty one and is lost, so they register now, before the layout is restored.
   // Waiting for them instead would hang the start: some of their timers only fire once the layout is there
