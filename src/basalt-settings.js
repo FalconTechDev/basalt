@@ -211,7 +211,7 @@
       const man = (app.plugins && app.plugins.manifests) || {};
       const ids = Object.keys(man);
       if (!ids.length) row(h, "Плагинов нет", "Установите нужные из каталога выше: это займёт пару нажатий.", button("Открыть каталог", () => window.__bsCatalog && window.__bsCatalog.open()));
-      for (const id of ids) row(h, man[id].name || id, `${man[id].version || ""} ${man[id].description || ""}`, [toggle(() => app.plugins.enabledPlugins.has(id), (v) => (v ? app.plugins.enablePluginAndSave(id) : app.plugins.disablePluginAndSave(id)))]);
+      for (const id of ids) { const setup = window.__bsCatalog && window.__bsCatalog.settingsOf(id); row(h, man[id].name || id, `${man[id].version || ""} ${man[id].description || ""}`, [...(setup ? [button("Настройки", () => setup())] : []), toggle(() => app.plugins.enabledPlugins.has(id), (v) => (v ? app.plugins.enablePluginAndSave(id) : app.plugins.disablePluginAndSave(id)))]); }
       head(h, "Встроенные модули");
       row(h, "Включение и выключение встроенных модулей", "Холст, ежедневные заметки, шаблоны и другие.", button("Открыть", () => S.legacy("plugins")));
     });

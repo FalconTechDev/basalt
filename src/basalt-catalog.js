@@ -196,6 +196,8 @@
         if (!list.length) frag.appendChild(Object.assign(document.createElement("div"), { className: "bsc-msg", textContent: "Пока ничего не установлено. Выберите ZIP-файл, перетащите его сюда или вставьте owner/repo." }));
         for (const p of list) {
           const btns = [];
+          const setup = p.kind !== "wasm" && settingsOf(p.id);
+          if (setup) btns.push(["Настройки", async () => { close(); await setup(); }]);
           btns.push([p.enabled ? "Выключить" : "Включить", async () => { if (p.kind === "wasm") { p.enabled ? await window.__bsWasm.disable(p.id) : await window.__bsWasm.enable(p.m); } else { p.enabled ? await app.plugins.disablePluginAndSave(p.id) : await app.plugins.enablePluginAndSave(p.id); } }]);
           if (p.repo) btns.push(["Обновить", async () => { await doInstall(p.repo); }]);
           btns.push(["Удалить", async () => { if (!(await window.__bsConfirm(`Удалить расширение «${p.name || p.id}»?`, { title: "Удаление расширения", ok: "Удалить", danger: true }))) return; if (p.kind === "wasm") await window.__bsWasm.remove(p.id); else await app.plugins.uninstallPlugin(p.id); delete cat.repos[p.id]; await saveCat(); }, "mod-warning"]);
@@ -242,7 +244,15 @@
     let typing = 0; input.addEventListener("input", () => { clearTimeout(typing); if (tab === "community") typing = setTimeout(render, 250); });
     document.body.appendChild(wrap); render(); input.focus();
   }
-  window.__bsCatalog = { open, install, installZip, parseRepo };
+  // how an enabled extension's settings are opened: its own openSettings(), or the settings page it added; null if neither
+  function settingsOf(id) {
+    const p = app.plugins && app.plugins.plugins[id];
+    if (!p) return null;
+    if (typeof p.openSettings === "function") return () => p.openSettings();
+    const tab = ((app.setting && app.setting.pluginTabs) || []).find((t) => t.id === id);
+    return tab ? () => { app.setting.open(); app.setting.openTabById(id); } : null;
+  }
+  window.__bsCatalog = { open, install, installZip, parseRepo, settingsOf };
   const t = setInterval(() => {
     if (!(window.app && app.commands && app.workspace && app.workspace.layoutReady && window.__bsApi)) return;
     clearInterval(t);

@@ -47049,12 +47049,21 @@ function createVault(EventsClass) {
     return this.writeJson(this.getConfigFile(name), data);
   };
 
-  proto.readPluginData = function (pluginId) {
-    return this.readJson(this.configDir + "/plugins/" + pluginId + "/data.json");
+  // callers pass either the extension's id or its whole folder (manifest.dir)
+  proto.pluginDataFile = function (plugin) {
+    const dir = String(plugin).includes("/") ? String(plugin) : this.configDir + "/plugins/" + plugin;
+    return dir + "/data.json";
   };
 
-  proto.writePluginData = function (pluginId, data) {
-    return this.writeJson(this.configDir + "/plugins/" + pluginId + "/data.json", data);
+  proto.readPluginData = async function (plugin) {
+    const file = this.pluginDataFile(plugin), data = await this.readJson(file);
+    if (data || !String(plugin).includes("/")) return data;
+    // an earlier build put the folder inside the extensions folder once more: what it saved there still counts
+    return this.readJson(this.configDir + "/plugins/" + plugin + "/data.json");
+  };
+
+  proto.writePluginData = function (plugin, data) {
+    return this.writeJson(this.pluginDataFile(plugin), data);
   };
 
   proto.saveConfig = async function () {
