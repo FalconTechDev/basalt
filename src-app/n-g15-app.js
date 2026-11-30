@@ -654,6 +654,16 @@ export async function appInitializeWithAdapter(adapter) {
   app.metadataCache.preloadAll && app.metadataCache.preloadAll();
   await vault.load();
   app.metadataCache.initialize && app.metadataCache.initialize();
+  // Basalt's own tabs (the board, the files list and others) are registered by scripts of their own. A tab restored
+  // before its kind is known turns into an empty one and is lost, so they register now, before the layout is restored.
+  // Waiting for them instead would hang the start: some of their timers only fire once the layout is there
+  for (const register of window.__bsViews || []) {
+    try {
+      register();
+    } catch (e) {
+      console.error("[basalt] view registration", e);
+    }
+  }
   app.workspace.loadLayout && app.workspace.loadLayout();
   await app.runOpeningBehavior(vault.getConfig("openBehavior"));
   app.mobileQuickActions && app.mobileQuickActions.init && app.mobileQuickActions.init();

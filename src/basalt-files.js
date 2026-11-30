@@ -449,6 +449,8 @@
     }
     return true;
   };
+  // the app calls this just before it restores the tabs
+  (window.__bsViews = window.__bsViews || []).push(setup);
   const swap = async () => {
     if (!setup()) return;
     // views that no longer exist leave empty "ghost" tabs in the side panels; and one explorer is enough

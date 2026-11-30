@@ -141,13 +141,18 @@
     const ws = app.workspace, ex = ws.getLeavesOfType(VIEW)[0]; if (ex) { ws.revealLeaf(ex); return; }
     const leaf = ws.getLeftLeaf(false); await leaf.setViewState({ type: VIEW, active: true }); ws.revealLeaf(leaf);
   }
-  const t = setInterval(() => {
+  let t = 0;
+  const up = () => {
+    if (t === -1) return;
     if (!window.app || !app.workspace || !app.viewRegistry || !app.commands || !window.__bsApi || !window.__bsApi.ItemView) return;
-    clearInterval(t);
+    clearInterval(t); t = -1;
     const { GitView, DiffView } = makeViews(window.__bsApi);
     const reg = (type, C) => { const creator = (leaf) => new C(leaf); try { app.viewRegistry.registerView(type, creator); } catch (e) { app.viewRegistry.viewByType[type] = creator; } };
     reg(VIEW, GitView); reg(DIFF, DiffView);
     app.commands.addCommand({ id: "basalt:git-panel", name: "Git: панель изменений", icon: "lucide-git-branch", hotkeys: [{ modifiers: ["Ctrl", "Shift"], key: "G" }], callback: () => openPanel() });
     window.__bsGit = { open: openPanel, status, git };
-  }, 500);
+  };
+  // the app calls this just before it restores the tabs; the timer stays for whatever is not ready by then
+  (window.__bsViews = window.__bsViews || []).push(up);
+  t = setInterval(up, 500);
 })();

@@ -51,8 +51,17 @@
       getDisplayText() { return this.path ? this.path.replace(/^.*\//, "").replace(/\.board$/, "") : "Доска"; }
       getIcon() { return "lucide-layout-dashboard"; }
       getState() { return { path: this.path, file: this.path }; }
-      async setState(s, r) { const np = s && (s.path || s.file); if (np && np !== this.path) { this.path = np; if (!this.root) this.build(); try { this.leaf.updateHeader && this.leaf.updateHeader(); } catch (e) { /* ok */ } await this.openBoard(); } return super.setState ? super.setState(s, r) : undefined; }
-      async onOpen() { if (!this.root) this.build(); if (this.path && !this.doc) await this.openBoard(); }
+      async setState(s, r) { const np = s && (s.path || s.file); if (np && np !== this.path) { this.path = np; if (!this.root) this.build(); try { this.leaf.updateHeader && this.leaf.updateHeader(); } catch (e) { /* ok */ } await this.openWhenAble(); } return super.setState ? super.setState(s, r) : undefined; }
+      async onOpen() { if (!this.root) this.build(); if (this.path && !this.doc) await this.openWhenAble(); }
+      // While the app is still putting its tabs back, nothing may make it wait for the board: the board waits for the
+      // sharing module, and that one waits for the tabs to be back. Awaited here, the start would never finish
+      openWhenAble() {
+        if (!this._opening || this._openingPath !== this.path) {
+          this._openingPath = this.path; const run = (this._opening = this.openBoard().finally(() => { if (this._opening === run) this._opening = null; }));
+        }
+        if (app.workspace.layoutReady) return this._opening;
+        this._opening.catch((e) => console.error("[board] open", e)); return Promise.resolve();
+      }
       // ---------- chrome ----------
       build() {
         const c = this.contentEl; c.empty(); c.classList.add("osb");
@@ -2016,9 +2025,11 @@
     await app.vault.adapter.write(p, JSON.stringify({ v: 2, ydoc: b64(Y.encodeStateAsUpdate(d)) })); await openBoard(p);
   }
 
-  const t = setInterval(() => {
+  let t = 0;
+  const up = () => {
+    if (t === -1) return;
     if (!window.app || !app.workspace || !app.viewRegistry || !app.commands || !window.__bsApi || !window.__bsApi.ItemView || !window.__bsY) return;
-    clearInterval(t);
+    clearInterval(t); t = -1;
     const V = makeView(window.__bsApi), creator = (leaf) => new V(leaf);
     try { app.viewRegistry.registerView(VIEW, creator); } catch (e) { app.viewRegistry.viewByType[VIEW] = creator; }
     try { app.viewRegistry.registerExtensions([EXT], VIEW); } catch (e) { /* opened by command */ }
@@ -2027,5 +2038,8 @@
     app.commands.addCommand({ id: "basalt:board-from-canvas", name: "Преобразовать холст в доску", icon: "lucide-layout-dashboard", checkCallback: (chk) => { const f = app.workspace.getActiveFile(); if (!f || f.extension !== "canvas") return false; if (!chk) convertCanvas(f); return true; } });
     app.workspace.on("file-menu", (menu, f) => { if (f && f.extension === "canvas") menu.addItem((i) => i.setTitle("Преобразовать в доску").setIcon("lucide-layout-dashboard").onClick(() => convertCanvas(f))); });
     window.__bsBoard = { convert: convertCanvas, open: openBoard, create: newBoard, join: joinBoard };
-  }, 500);
+  };
+  // the app calls this just before it restores the tabs; the timer stays for whatever is not ready by then
+  (window.__bsViews = window.__bsViews || []).push(up);
+  t = setInterval(up, 500);
 })();

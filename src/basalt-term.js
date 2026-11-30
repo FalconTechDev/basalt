@@ -149,6 +149,8 @@
     app.commands.addCommand({ id: "basalt:terminal-side", name: "Терминал: открыть справа", callback: async () => { const leaf = app.workspace.getRightLeaf(false); await leaf.setViewState({ type: VIEW, active: true }); app.workspace.revealLeaf(leaf); } });
     return true;
   };
+  // the app calls this just before it restores the tabs
+  (window.__bsViews = window.__bsViews || []).push(register);
   let tries = 0;
   const timer = setInterval(() => { try { if (register() || ++tries > 120) clearInterval(timer); } catch (e) { console.error("[basalt-term]", e); if (++tries > 120) clearInterval(timer); } }, 1000);
 

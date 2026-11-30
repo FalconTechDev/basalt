@@ -473,5 +473,7 @@
     }
     return true;
   };
+  // the app calls this just before it restores the tabs
+  (window.__bsViews = window.__bsViews || []).push(boot);
   const t = setInterval(() => { try { if (boot()) clearInterval(t); } catch (e) { console.error("[workspace]", e); } }, 700);
 })();

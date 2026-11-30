@@ -541,9 +541,11 @@
     } catch (e) { return false; }
     return open(abs, line);
   }
-  const t = setInterval(() => {
+  let t = 0;
+  const up = () => {
+    if (t === -1) return;
     if (!window.app || !app.workspace || !app.viewRegistry || !app.vault || !app.vault.adapter || !window.__bsApi || !window.__bsApi.ItemView || typeof app.openWithDefaultApp !== "function") return;
-    clearInterval(t);
+    clearInterval(t); t = -1;
     const V = makeView(window.__bsApi), creator = (leaf) => new V(leaf);
     try { app.viewRegistry.registerView(VIEW, creator); } catch (e) { app.viewRegistry.viewByType[VIEW] = creator; }
     const orig = app.openWithDefaultApp.bind(app);
@@ -564,5 +566,8 @@
     window.__bsTextFile = { open, openAbs };
     app.commands.addCommand({ id: "basalt:run-file", name: "Запустить текущий файл", checkCallback: (c) => { const l = app.workspace.activeLeaf, v = l && l.view; if (!v || v.getViewType() !== VIEW || !v.runBtn) return false; if (!c) v.run(); return true; } });
     app.commands.addCommand({ id: "basalt:editor-terminal", name: "Терминал под редактором: показать / скрыть", checkCallback: (c) => { const l = app.workspace.activeLeaf, v = l && l.view; if (!v || v.getViewType() !== VIEW) return false; if (!c) v.toggleTerm(); return true; } });
-  }, 500);
+  };
+  // the app calls this just before it restores the tabs; the timer stays for whatever is not ready by then
+  (window.__bsViews = window.__bsViews || []).push(up);
+  t = setInterval(up, 500);
 })();

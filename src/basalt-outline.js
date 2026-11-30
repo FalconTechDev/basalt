@@ -67,12 +67,17 @@
     const ws = app.workspace; const ex = ws.getLeavesOfType(VIEW)[0]; if (ex) { ws.revealLeaf(ex); return; }
     const leaf = ws.getRightLeaf(false); await leaf.setViewState({ type: VIEW, active: true }); ws.revealLeaf(leaf);
   }
-  const t = setInterval(() => {
+  let t = 0;
+  const up = () => {
+    if (t === -1) return;
     if (!window.app || !app.workspace || !app.viewRegistry || !app.commands || !window.__bsApi || !window.__bsApi.ItemView) return;
-    clearInterval(t);
+    clearInterval(t); t = -1;
     const V = makeView(window.__bsApi), creator = (leaf) => new V(leaf);
     try { app.viewRegistry.registerView(VIEW, creator); } catch (e) { app.viewRegistry.viewByType[VIEW] = creator; }
     app.commands.addCommand({ id: "basalt:outline", name: "Структура файла (панель справа)", icon: "lucide-list-tree", callback: () => openOutline() });
     window.__bsOutline = { open: openOutline };
-  }, 500);
+  };
+  // the app calls this just before it restores the tabs; the timer stays for whatever is not ready by then
+  (window.__bsViews = window.__bsViews || []).push(up);
+  t = setInterval(up, 500);
 })();
