@@ -1912,11 +1912,20 @@
           const card = e.target.closest && e.target.closest(".osb-card"), eg = e.target.closest && e.target.closest("g");
           if (card) {
             const id = card.dataset.id; if (!this.sel.has(id)) this.select(new Set([id]));
+            {
+              const texts = this.selectedTexts(), at = () => ({ path: this.path, ids: Array.from(this.sel).filter((i) => this.yn.get(i)), texts: this.selectedTexts(), event: e });
+              let added = 0;
+              for (const def of window.__bsBoardActions.fitting(texts)) {
+                let entries = null;
+                try { entries = def.menu ? def.menu(texts) : null; } catch (er) { console.error("[board] action", er); }
+                for (const x of entries || [{ title: def.title, icon: def.icon, run: def.run }]) { it(x.title, x.icon || "lucide-puzzle", () => { try { x.run(at()); } catch (er) { console.error("[board] action", er); } }); added++; }
+              }
+              if (added) m.addSeparator();
+            }
             { const gm = this.yn.get(id); if (gm && gm.get("group")) { const f = this.foldedM(gm); it(f ? "Развернуть рамку" : "Свернуть рамку", f ? "lucide-chevron-down" : "lucide-chevron-right", () => this.foldFrames([id], !f)); } }
             { const list = Array.from(this.sel).filter((i) => this.branchKids(i)); if (list.length) { const f = list.every((i) => this.brFolded(this.yn.get(i))); it(f ? "Развернуть ветку" : "Свернуть ветку (всё, что идёт от карточки)", f ? "lucide-unfold-vertical" : "lucide-fold-vertical", () => this.setBranch(list, !f)); } }
             { const fans = Array.from(this.sel).filter((i) => this.yn.get(i) && !this.yn.get(i).get("group") && this.outCount(i) >= 2); if (fans.length && !this.ro) it("Причесать стрелки…", "lucide-git-merge", () => this.combMenu(e, fans)); }
             { const gm = this.yn.get(id); if (gm && !gm.get("group") && !this.ro) { const isMain = this.ym && this.ym.get("layoutMain") === id; it(isMain ? "Больше не главная для раскладки" : "Сделать главной для раскладки", "lucide-star", () => this.setMain(isMain ? "" : id)); } }
-            for (const def of window.__bsBoardActions.fitting(this.selectedTexts())) it(def.title, def.icon || "lucide-puzzle", () => this.runAction(def, e));
             it("Дублировать", "lucide-copy", () => { for (const s of Array.from(this.sel)) { const n = this.yn.get(s); if (n) this.addCard(n.get("x") + 30, n.get("y") + 30, n.get("text").toString()); } });
             it("Экспорт выделенного…", "lucide-image-down", () => this.exportDialog()); { const fm = this.yn.get(id); if (fm && fm.get("frame")) it("Убрать из рамки", "lucide-square-dashed", () => { this.doc.transact(() => { for (const s2 of this.sel) { const mm = this.yn.get(s2); if (mm) mm.delete("frame"); } }); }); } it("Связи выделенных: изогнуть", "lucide-spline", () => this.styleLinksOf(Array.from(this.sel), { sh: "" })); it("Связи выделенных: выпрямить", "lucide-slash", () => this.styleLinksOf(Array.from(this.sel), { sh: "straight" })); it("Рамка вокруг выделенных", "lucide-frame", () => this.groupSel()); it("Копировать текст", "lucide-clipboard", () => { const n = this.yn.get(id); if (n) navigator.clipboard.writeText(n.get("text").toString()).catch(() => {}); });
             it("На передний план", "lucide-bring-to-front", () => { const n = this.yn.get(id), e2 = this.els.get(id); if (e2) this.cards.appendChild(e2.el); });
@@ -2117,10 +2126,22 @@
         });
         root.set("x", Math.round(x + (many * widest + (many - 1) * 56 - root.get("w")) / 2));
       });
-      stack();
+      // "free": the cards come with places of their own (relative to the block) and say which of them each is linked from
+      const free = opts.layout === "free";
+      if (free) v.doc.transact(() => cards.forEach((c, i) => { const m = v.yn.get(ids[i]); m.set("x", Math.round(x + (Number(c.x) || 0))); m.set("y", Math.round(y + (Number(c.y) || 0))); }));
+      else stack();
       await new Promise((r) => setTimeout(r, 450));
-      try { await v.showAllText(ids); stack(); } catch (e) { console.error("[board] text", e); }
-      for (const list of columns) list.forEach((id, i) => v.addEdge(i ? list[i - 1] : ids[0], id, "b", "t"));
+      try { await v.showAllText(ids); if (!free) stack(); } catch (e) { console.error("[board] text", e); }
+      if (free) {
+        v.doc.transact(() => cards.forEach((c, i) => {
+          for (const l of (Array.isArray(c.links) ? c.links : []).slice(0, 40)) {
+            if (!l || !Number.isInteger(l.from) || l.from < 0 || l.from >= ids.length || l.from === i) continue;
+            const a = ids[l.reverse ? i : l.from], b = ids[l.reverse ? l.from : i], leftward = v.yn.get(a).get("x") > v.yn.get(b).get("x");
+            const edge = new Y.Map(); edge.set("a", a); edge.set("b", b); edge.set("label", String(l.label || "").slice(0, 120)); edge.set("sa", leftward ? "l" : "r"); edge.set("sb", leftward ? "r" : "l"); v.ye.set(uid(), edge);
+          }
+        }));
+        v.syncEdges();
+      } else for (const list of columns) list.forEach((id, i) => v.addEdge(i ? list[i - 1] : ids[0], id, "b", "t"));
       if (attachTo && v.yn.get(attachTo)) v.addEdge(attachTo, ids[0]);
     } finally {
       if (v.um) { v.um.captureTimeout = wait; v.um.stopCapturing(); }
