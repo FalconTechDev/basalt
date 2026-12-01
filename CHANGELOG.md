@@ -14,15 +14,20 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 - `docs/REPLACING_INHERITED_CODE.md`: measured share of inherited code (about 3 % of `src/app.js`) and the replacement plan.
 - `build-app.mjs` no longer needs git history once a function has been replaced.
 
-## [0.3.11]
+## [0.3.11] — 2026-12-01
 
 ### Added
-- Share a board by link: a read-only page for phones and desktops, served from this computer through an SSH tunnel (localhost.run). Share button on the board, "Поделиться ссылкой" in the file menu; the link works while Basalt is open.
+- **Share board by link.** A "Share" button on the board toolbar and a "Share link" item in the file menu publish the board as a live read-only page. The page is served from this machine through a temporary SSH tunnel (localhost.run) and works on phones and desktops. The link stays alive while Basalt is open and disappears when it closes.
+- **Linux x64 and macOS (arm64 + x64) builds** shipped alongside the Windows installer for the first time. The Linux build includes the terminal and CLI helpers. macOS builds are unsigned; first launch requires right-click → Open or `xattr -cr Basalt.app`.
 
 ### Fixed
-- Board export no longer captures dialogs, notices, menus, bars or scrollbars into the picture.
-- "Copy path" in the file menu had no action: it is now two items, the full path on disk and the path inside the vault.
-- The app reported itself as 0.1.0 and kept offering an update; the installer now stamps the packaged version.
+- **Board export cropping.** The exported PNG previously captured dialogs, notices, menus, sidebars and scrollbars in the shot. It now captures only the board content.
+- **"Copy path" did nothing.** The file-menu item now works as two entries: "Copy disk path" (full absolute path) and "Copy vault path" (path relative to the vault root).
+- **Version mismatch.** The app reported version 0.1.0 everywhere and kept prompting for updates on every launch. The installer and `package.json` now carry the correct version; the update check only triggers on an actual difference.
+
+### Changed
+- The runtime is built from a stock **Electron 39.8.6** zip rather than a renamed copy of another app's runtime. Installer size is now 94 MB.
+- macOS and Linux builds are produced by `build-unix.mjs` from stock Electron zips. Build instructions are in `docs/BUILD-UNIX.md`.
 
 ## [0.3.10]
 
